@@ -1,5 +1,7 @@
 # Gamla stan
 
+**[Play it in the browser](https://chribben.github.io/stockholm-sim/)**
+
 A walk through Stockholm's old town in the browser. You walk the streets of Stadsholmen among other people, seen from behind or through your own eyes, at any time of day, and open short stories at the historic places you pass.
 
 The town opens at Christmas, with snow, the market on Stortorget and a Lucia choir. In Settings you can switch the season to late summer.
