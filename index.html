@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#0b1a33">
+  <meta name="description" content="Walk through Stockholm’s old town at Christmas in 3D and open the stories behind ten of its places, or cross over to 1520 and 1697.">
+  <title>Gamla stan: walk Stockholm’s old town</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23123a86'/%3E%3Cpath d='M9 26V13l2-1V9l2-1c0-3 1-4 3-5 2 1 3 2 3 5l2 1v3l2 1v13z' fill='%23fff'/%3E%3C/svg%3E">
+</head>
+<body data-mode="loading" data-era="now">
+  <canvas id="view" tabindex="-1" aria-label="3D view of Gamla stan"></canvas>
+  <div id="marks" aria-hidden="true"></div>
+
+  <main id="title">
+    <div class="title-in">
+      <p class="sign" lang="sv">Stockholm</p>
+      <h1 lang="sv">Gamla stan</h1>
+      <p class="lead">Walk through Stockholm’s old town at Christmas and open the stories behind ten of its places, or cross over to 1520 and 1697.</p>
+      <button id="start" class="go" disabled><span id="startText">Opening the map</span><i id="bar"></i></button>
+    </div>
+    <p class="credit">Streets and buildings from <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>, © OpenStreetMap contributors. Façade details are an artistic interpretation.</p>
+  </main>
+
+  <div id="hud">
+    <div id="where"><p class="sign" id="street" lang="sv">Stortorget</p><p id="beside" lang="sv"></p></div>
+    <button id="next" aria-label="Open the map"><svg id="needle" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="18.5"/><path d="M20 7l7.5 20L20 22.6 12.500 27z"/></svg><span><b id="nextName"></b><small id="nextInfo"></small></span></button>
+    <nav id="tools" aria-label="Tools">
+      <button id="mapBtn"><kbd>M</kbd>Map</button>
+      <button id="viewBtn"><kbd>V</kbd>Switch view</button>
+      <button id="soundBtn" aria-pressed="true">Sound on</button>
+      <button id="setBtn" aria-expanded="false" aria-controls="settings">Settings</button>
+    </nav>
+    <div id="settings" hidden>
+      <label>Season<select id="season"><option value="christmas">Christmas</option><option value="summer">Late summer</option></select></label>
+      <label>Picture quality<select id="quality"><option value="auto">Automatic</option><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option></select></label>
+      <label>People in the streets<select id="people"><option value="many">Many</option><option value="some">A few</option><option value="none">Nobody</option></select></label>
+      <label>Walking speed<input id="pace" type="range" min="0.4" max="1.8" step="0.1" value="1"></label>
+      <label>Look speed<input id="sens" type="range" min="0.4" max="2" step="0.1" value="1"></label>
+    </div>
+    <div id="clock"><label for="time"><b id="timeText"></b><span id="timeLabel"></span></label><input id="time" type="range" min="5" max="24" step="0.02" aria-label="Time of day"></div>
+    <div id="then"><b id="thenYear"></b><span id="thenDate"></span></div>
+    <button id="shift" hidden><span class="how"></span><span></span></button>
+    <button id="look" hidden><kbd>E</kbd><span></span></button>
+    <p id="hint" role="status"></p>
+  </div>
+
+  <div id="year" aria-hidden="true"></div>
+
+  <section id="story" role="dialog" aria-labelledby="sName" hidden>
+    <p class="sign" id="sLine" lang="sv"></p>
+    <h2 id="sName" tabindex="-1" lang="sv"></h2>
+    <div id="sBody" aria-live="polite"><h3 id="sTitle"></h3><p id="sText"></p></div>
+    <div class="row"><button id="sBack">Back</button><button id="sNext" class="go">Next</button><span id="sCount"></span></div>
+    <button id="sClose"><kbd>Esc</kbd>Keep walking</button>
+  </section>
+
+  <section id="map" role="dialog" aria-labelledby="mTitle" hidden>
+    <div id="mapSide"><h2 id="mTitle" tabindex="-1">Where to next?</h2><p>Pick a place to go straight there, or close the map and walk.</p><ol id="stops"></ol><button id="mClose"><kbd>M</kbd>Close map</button></div>
+    <div id="mapBox"><canvas id="mapCanvas"></canvas><div id="mapPins"></div></div>
+  </section>
+  <noscript>This walk needs JavaScript.</noscript>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>
