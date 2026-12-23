@@ -34,11 +34,12 @@ export class Geo {
 /** Small modelling kit for parts that get instanced or merged: boxes, arches, lathes with a "part" index per vertex. */
 export class Kit {
   g = new Geo({ part: 1 })
-  box(w: number, h: number, d: number, x: number, y: number, z: number, part = 0, back = false) {
+  /** `only` leaves out faces nobody sees: 'z' keeps the front, 'x' the two sides. */
+  box(w: number, h: number, d: number, x: number, y: number, z: number, part = 0, back = false, only = 'xyz') {
     const X = [x - w / 2, x + w / 2], Y = [y - h / 2, y + h / 2], Z = [z - d / 2, z + d / 2], a = { part: [part] }
     const p = (i: number, j: number, k: number) => [X[i], Y[j], Z[k]]
-    this.g.face([p(0, 0, 1), p(1, 0, 1), p(1, 1, 1), p(0, 1, 1)], a); this.g.face([p(1, 0, 1), p(1, 0, 0), p(1, 1, 0), p(1, 1, 1)], a)
-    this.g.face([p(0, 0, 0), p(0, 0, 1), p(0, 1, 1), p(0, 1, 0)], a); this.g.face([p(0, 1, 1), p(1, 1, 1), p(1, 1, 0), p(0, 1, 0)], a); this.g.face([p(0, 0, 0), p(1, 0, 0), p(1, 0, 1), p(0, 0, 1)], a)
+    this.g.face([p(0, 0, 1), p(1, 0, 1), p(1, 1, 1), p(0, 1, 1)], a); if (only.includes('x')) { this.g.face([p(1, 0, 1), p(1, 0, 0), p(1, 1, 0), p(1, 1, 1)], a); this.g.face([p(0, 0, 0), p(0, 0, 1), p(0, 1, 1), p(0, 1, 0)], a) }
+    if (only.includes('y')) { this.g.face([p(0, 1, 1), p(1, 1, 1), p(1, 1, 0), p(0, 1, 0)], a); this.g.face([p(0, 0, 0), p(1, 0, 0), p(1, 0, 1), p(0, 0, 1)], a) }
     if (back) this.g.face([p(1, 0, 0), p(0, 0, 0), p(0, 1, 0), p(1, 1, 0)], a)
     return this
   }

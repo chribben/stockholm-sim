@@ -1,5 +1,6 @@
 // Draws people. Each garment is one instanced mesh; the bones of everybody live in one small texture.
 import * as THREE from 'three'
+import { HAND } from '../core/device'
 import { XMAS } from '../core/season'
 import { cityMaterial, G } from '../render/lighting'
 import { ARM, B, PERIOD, REST, type Mesh, PART, type Wear, WEAR, WINTER } from './body'
@@ -156,6 +157,9 @@ const HAIR_FRAG = /* glsl */`
     gFr=0.60; gH+=(q.g-0.5)*0.0016+(q.b-0.5)*0.0040; vec3 dir=vP-pole; int r=int(vRow+0.5); gTan=normalize(vec3(dot(texelFetch(uBones,ivec2(${B.head * 3},r),0).xyz,dir),dot(texelFetch(uBones,ivec2(${B.head * 3 + 1},r),0).xyz,dir),dot(texelFetch(uBones,ivec2(${B.head * 3 + 2},r),0).xyz,dir))); gHair=curl?0.25:1.0; gShift=(q.r-0.5)*0.50+(q.b-0.5)*0.25; }
 `
 
+/** The finest detail that people are drawn with. A phone does without the very finest, which also makes the town ready sooner. */
+const FINEST = HAND ? 1 : 0
+
 export class Folk {
   readonly group = new THREE.Group(); readonly ready: Promise<void>
   private data = new Float32Array(TEXELS * ROWS * 4); private tex: THREE.DataTexture; private cloth = new Map<string, Cloth>(); private casts = new Map<string, Cloth>()
@@ -213,17 +217,19 @@ export class Folk {
     this.aoRt = new THREE.WebGLRenderTarget(512, 512, { format: THREE.RedFormat, depthBuffer: false, generateMipmaps: false }); G.uFolkAo.value = this.aoRt.texture; this.blots.setAttribute('position', new THREE.BufferAttribute(this.spots, 3).setUsage(THREE.DynamicDrawUsage))
     const dots = new THREE.Points(this.blots, new THREE.ShaderMaterial({ depthTest: false, depthWrite: false, transparent: true, blending: THREE.AdditiveBlending, uniforms: { uFolkC: G.uFolkC }, vertexShader: 'uniform vec2 uFolkC; varying float vA; void main(){ vA=position.z; gl_Position=vec4((position.xy-uFolkC)/32.0,0.0,1.0); gl_PointSize=10.0; }', fragmentShader: 'varying float vA; void main(){ vec2 q=gl_PointCoord*2.0-1.0; gl_FragColor=vec4(vec3(vA*exp(-dot(q,q)*3.6)),1.0); }' })); dots.frustumCulled = false; this.aoScene.add(dots)
     // the sculpting happens in the background, on a few processor cores at once: the biggest pieces first
-    const big: Wear[] = ['gown', 'tomte', 'raincoat', 'coat', 'puffer', 'hands', 'dress', 'jacket', 'long', 'sweater'], all = WEAR.filter(w => XMAS || !WINTER.includes(w)), jobs: Job[] = [...[0, 1, 2, 3].map(face => ({ face })), ...[...big.filter(w => all.includes(w)), ...all.filter(w => !big.includes(w) && !PERIOD.includes(w)), ...PERIOD].map(what => ({ what }))]
+    const big: Wear[] = ['gown', 'tomte', 'raincoat', 'coat', 'puffer', 'hands', 'dress', 'jacket', 'long', 'sweater'], all = WEAR.filter(w => XMAS || !WINTER.includes(w)), jobs: Job[] = [...[0, 1, 2, 3].map(face => ({ face })), ...[...big.filter(w => all.includes(w)), ...all.filter(w => !big.includes(w) && !PERIOD.includes(w)), ...PERIOD].map(what => ({ what, from: FINEST }))]
     this.ready = new Promise((done, bad) => {
       // the clothes of the past come last, and nobody has to wait for them
       let left = jobs.length, need = left - PERIOD.length; const crew = Array.from({ length: Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 4) - 2)) }, () => new Worker(new URL('./sculptor.ts', import.meta.url), { type: 'module' }))
       for (const w of crew) {
         const next = () => { const j = jobs.shift(); if (j) w.postMessage(j) }
-        w.onmessage = (e: MessageEvent<Done>) => { next(); const d = e.data; if ('face' in d) this.receiveFace(d.face, d.data); else d.meshes.forEach((m, lod) => this.receive(d.what, lod, m)); if (('face' in d || !PERIOD.includes(d.what)) && !--need) { this.face.needsUpdate = true; done() } if (!--left) crew.forEach(c => c.terminate()) }
+        w.onmessage = (e: MessageEvent<Done>) => { next(); const d = e.data; if ('face' in d) this.receiveFace(d.face, d.data); else d.meshes.forEach((m, i) => this.receive(d.what, i + d.from, m)); if (('face' in d || !PERIOD.includes(d.what)) && !--need) { this.face.needsUpdate = true; done() } if (!--left) crew.forEach(c => c.terminate()) }
         w.onerror = () => bad(new Error('The people could not be made')); next()
       }
     })
   }
+  /** Coarser shadows of people, for phones. */
+  set lean(on: boolean) { this.rt.setSize(on ? 1024 : 2048, on ? 1024 : 2048) }
   /** Four half faces side by side: woman, old woman, man, old man. */
   private receiveFace(i: number, d: Uint8Array) { const to = this.face.image.data as unknown as Uint8Array, { w, h } = FACE; for (let y = 0; y < h; y++) to.set(d.subarray(y * w * 4, (y + 1) * w * 4), (y * w * 4 + i * w) * 4) }
   private receive(what: Wear, lod: number, m: Mesh) {
@@ -239,7 +245,7 @@ export class Folk {
   add(row: number, body: Body, t: number, lod: number, fade: number, shadow: 0 | 2 | 3, ground: ((x: number, n: number) => number) | null) {
     const look = this.looks[row]; if (!look) return; pose(this.data, row * TEXELS * 4, body, t, ground); { const o = (row * TEXELS + SLOT) * 4 + 3; this.data[o + 20] = body.mouth; this.data[o + 24] = (look.wear.some(w => HATS.includes(w)) ? 1 : 0) + (body.gesture === 'pocket' && body.mix > 0.6 ? 2 : 0) + (look.wear.some(w => LONG.includes(w)) ? 4 : 0) + (look.wear.includes('boot') && look.wear.includes('slim') ? 8 : 0) + (look.wear.includes('boot') && look.wear.includes('trousers') ? 16 : 0) + (look.wear.includes('puffer') ? 32 : 0) } if (lod >= 0) this.drawn++; { const o = this.nBlot++ * 3; this.spots[o] = body.x; this.spots[o + 1] = -body.y; this.spots[o + 2] = fade }
     const push = (c: Cloth | undefined) => { if (!c) return; const o = c.n++ * 3, a = c.who.array as Float32Array; a[o] = row; a[o + 1] = fade; a[o + 2] = body.seed; if (fade < 0.99) c.fading = true }
-    for (const w of look.wear) { if (lod >= 0) push(this.cloth.get(w + lod)); if (shadow) push(this.casts.get(w + shadow)) }
+    if (lod >= 0) lod = Math.max(lod, FINEST); for (const w of look.wear) { if (lod >= 0) push(this.cloth.get(w + lod)); if (shadow) push(this.casts.get(w + shadow)) }
   }
   /** Shows one invisible copy of every garment while `draw` runs, so the graphics chip has them all ready. */
   warm(r: THREE.WebGLRenderer, draw: () => void) {
@@ -253,7 +259,7 @@ export class Folk {
     for (const m of [this.cloth, this.casts]) for (const c of m.values()) { c.geo.instanceCount = c.n; c.mesh.visible = c.n > 0; if (m === this.cloth) c.mesh.material = c.fading ? this.mat : c.plain; if (c.n) { c.who.clearUpdateRanges(); c.who.addUpdateRange(0, c.n * 3); c.who.needsUpdate = true; if (m === this.casts) any += c.n } }
     G.uFolkOn.value = sunI > 0.01 && any ? 1 : 0; if (!G.uFolkOn.value) return
     // snapped to whole texels, so the edges of still shadows never crawl
-    const c = this.shCam, texel = 48 / 2048; c.position.copy(sun); c.lookAt(0, 0, 0); c.updateMatrixWorld(); const e = c.matrixWorld.elements, X = new THREE.Vector3(e[0], e[1], e[2]), Y = new THREE.Vector3(e[4], e[5], e[6]), Z = new THREE.Vector3(e[8], e[9], e[10])
+    const c = this.shCam, texel = 48 / this.rt.width; c.position.copy(sun); c.lookAt(0, 0, 0); c.updateMatrixWorld(); const e = c.matrixWorld.elements, X = new THREE.Vector3(e[0], e[1], e[2]), Y = new THREE.Vector3(e[4], e[5], e[6]), Z = new THREE.Vector3(e[8], e[9], e[10])
     c.position.set(0, 0, 0).addScaledVector(X, Math.round(focus.dot(X) / texel) * texel).addScaledVector(Y, Math.round(focus.dot(Y) / texel) * texel).addScaledVector(Z, focus.dot(Z) + 85); c.updateMatrixWorld(); G.uFolkM.value.multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse)
     r.setRenderTarget(this.rt); r.autoClear = true; r.render(this.shScene, c); r.autoClear = auto; r.setRenderTarget(old)
   }

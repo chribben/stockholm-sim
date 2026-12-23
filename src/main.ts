@@ -10,6 +10,7 @@ import { Ambience } from './audio/ambience'
 import { GATES, type Gate, type PastBeat } from './content/moments'
 import { SITES, type Beat, type Site } from './content/sites'
 import { clamp, lerp, loadCity, smooth } from './core/data'
+import { HAND } from './core/device'
 import { Guide } from './core/guide'
 import { SEASON, XMAS } from './core/season'
 import { Crowd } from './people/crowd'
@@ -129,7 +130,10 @@ async function boot() {
   $('mapBtn').onclick = $('next').onclick = openMap; $('mClose').onclick = () => closeMap()
 
   // ---- settings
-  const quality = $<HTMLSelectElement>('quality'), sens = $<HTMLInputElement>('sens'); quality.value = store.get('quality', 'auto'); if (!quality.value) quality.value = 'auto'; sens.value = String(store.get('sens', 1)); player.sensitivity = +sens.value; world.setQuality(quality.value)
+  const quality = $<HTMLSelectElement>('quality'), sens = $<HTMLInputElement>('sens'); quality.value = store.get('quality', 'auto'); if (!quality.value) quality.value = 'auto'; sens.value = String(store.get('sens', 1)); player.sensitivity = +sens.value
+  // a phone remembers how sharp a picture it could keep up with
+  if (HAND) { world.best = clamp(+store.get('sharp', world.best) || world.best, 0.8, 1.5); document.addEventListener('visibilitychange', () => { if (document.hidden) store.set('sharp', world.best) }) }
+  world.setQuality(quality.value)
   quality.onchange = () => { world.setQuality(quality.value); store.set('quality', quality.value) }; sens.oninput = () => { player.sensitivity = +sens.value; store.set('sens', +sens.value) }
   const pace = $<HTMLInputElement>('pace'), people = $<HTMLSelectElement>('people'), AMOUNT: Record<string, number> = { many: 1, some: 0.45, none: 0 }
   pace.value = String(store.get('pace', 1)); player.pace = +pace.value; pace.oninput = () => { player.pace = +pace.value; store.set('pace', +pace.value) }
@@ -232,7 +236,7 @@ async function boot() {
     if (world.past) crowd.act = world.past.act; showYear()
     if (tick === 0.2 && world.past && !shift.now) { const g = gateOf(world.era)!; $('thenDate').textContent = world.past.act && g.later || g.date }
     sound.update(dt, { era: world.era, act: world.past?.act ?? 0, fire: world.fire, shore: city.shoreAt(player.x, player.y), ground: city.ground(player.x, player.y), sky: city.skyAt(player.x, player.y), sun: world.atmos.sun.y, high: mode === 'title' ? 0.6 : 0, chatter: mode === 'title' ? 0 : crowd.chatter, hour: world.atmos.hour, ...singing() })
-    crowd.update(dt, T, world.atmos.hour, { x: player.x, y: player.y, h: player.h, yaw: player.yaw, heading: player.heading, pitch: player.pitch, speed: mode === 'walk' ? player.speed : 0, phase: player.phase, lean: player.lean, turning: player.turning, first: mode === 'walk' && player.inside }, cam, mode === 'story' && site ? site.beats[beat].at : null, quality.value === 'low', world.sunny)
+    crowd.update(dt, T, world.atmos.hour, { x: player.x, y: player.y, h: player.h, yaw: player.yaw, heading: player.heading, pitch: player.pitch, speed: mode === 'walk' ? player.speed : 0, phase: player.phase, lean: player.lean, turning: player.turning, first: mode === 'walk' && player.inside }, cam, mode === 'story' && site ? site.beats[beat].at : null, world.lean, world.sunny)
     pigeons.update(dt, mode === 'walk' ? player : { x: player.x, y: player.y, yaw: player.yaw, speed: 0 }, crowd.people, world.atmos.hour, cam.position)
     shift.before(dt)
     if (draw) world.frame(dt, T, mode === 'story' && site ? v.set(lerp(site.beats[beat].at[0], cam.position.x, 0.35), site.beats[beat].at[2] * 0.6, lerp(-site.beats[beat].at[1], cam.position.z, 0.35)) : mode === 'walk' ? v.set(player.x, player.h + 1, -player.y) : cam.position)

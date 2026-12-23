@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { smooth, type City } from '../core/data'
+import { HAND } from '../core/device'
 import { G, GLSL_COMMON, GLSL_TRACE } from '../render/lighting'
 import type { Textures } from '../render/textures'
 import { Geo, T3 } from './builder'
@@ -24,7 +25,7 @@ export function buildTerrain(city: City, mat: Materials) {
     const m = new THREE.Mesh(g, mat.ground); m.renderOrder = 1; m.receiveShadow = true; m.matrixAutoUpdate = false; group.add(m)
   }
   // surrounding land, sloping into the water at its shores
-  const W = city.d.wide, q = 260, s = W.n * W.c / q, lp: number[] = [], li: number[] = []
+  const W = city.d.wide, q = HAND ? 130 : 260, s = W.n * W.c / q, lp: number[] = [], li: number[] = []
   for (let j = 0; j <= q; j++) for (let i = 0; i <= q; i++) {
     const X = W.x0 + i * s, Y = W.y0 + j * s, gi = Math.min(W.gn - 1, Math.floor((X - W.x0) / W.gc)), gj = Math.min(W.gn - 1, Math.floor((Y - W.y0) / W.gc)), wi = Math.min(W.n - 1, Math.floor((X - W.x0) / W.c)), wj = Math.min(W.n - 1, Math.floor((Y - W.y0) / W.c))
     const sd = city.wideShore[wj * W.n + wi] / 255 * 60 - 30, h = city.wideGround[gj * W.gn + gi] / 100

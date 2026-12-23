@@ -175,7 +175,9 @@ export class Crowd {
   /** Refill the streets at once, after a jump to another place. */
   reset() { this.fresh = true; for (const p of this.walkers) { p.on = false; p.fade = 0 } }
 
-  private stroll(p: Person, dt: number, eye: Eye, t: number) {
+  /** Everybody who is out right now, with their places in flat lists. */
+  private others: Person[] = []; private ox = new Float64Array(ROWS); private oy = new Float64Array(ROWS); private on = 0
+  private stroll(p: Person, dt: number, eye: Eye, t: number, me: number) {
     const b = p.body; let tx: number, ty: number, want = p.pace
     if (p.lead) {
       const L = p.lead, lb = L.body, wide = L.edge ? L.edge.l + L.edge.r > 1.5 : true, sx = Math.sin(lb.yaw), sy = Math.cos(lb.yaw), o = wide ? 0.64 : 0.12, k = wide ? 0.05 : -0.95; tx = lb.x + sy * o * p.slot + sx * k; ty = lb.y - sx * o * p.slot + sy * k; const along = (tx - b.x) * sx + (ty - b.y) * sy; want = clamp(lb.speed + along * 1.5, 0, 2.6); const gap = Math.hypot(tx - b.x, ty - b.y); if (L.wait > 0 && gap < 0.35) want = 0; else want = Math.max(want, Math.min(1.6, gap * 1.2)); tx += sx * 1.1; ty += sy * 1.1; if (L.wait > 0) { tx -= sx * 1.1; ty -= sy * 1.1 }
@@ -189,9 +191,9 @@ export class Crowd {
     }
     let dx = tx - b.x, dy = ty - b.y; const l = Math.hypot(dx, dy) || 1; dx /= l; dy /= l; let wx = dx * want, wy = dy * want
     const shy = (x: number, y: number, R: number, mate: boolean) => { const rx = x - b.x, ry = y - b.y, d = Math.hypot(rx, ry); if (d > R + 1.5 || d < 1e-3) return; if (d < R) { const k = (R - d) / R * 2.4; wx -= rx / d * k; wy -= ry / d * k } if (!mate && want > 0 && (rx * dx + ry * dy) / d > 0.35) { const s = (dx * ry - dy * rx) / d > -0.12 ? 1 : -1, k = (1 - d / (R + 1.5)) * 1.15; wx += dy * s * k; wy -= dx * s * k } }
-    for (const q of this.people) { if (q === p || q.row === 0 || !q.on) continue; const qx = q.body.x - b.x, qy = q.body.y - b.y; if (qx > 2.2 || qx < -2.2 || qy > 2.2 || qy < -2.2) continue; const mate = q.lead === p || p.lead === q; shy(q.body.x, q.body.y, mate ? 0.45 : 0.68, mate) }
+    const X = this.ox, Y = this.oy, bx = b.x, by = b.y; for (let i = 0; i < this.on; i++) { const qx = X[i] - bx, qy = Y[i] - by; if (qx > 2.2 || qx < -2.2 || qy > 2.2 || qy < -2.2) continue; const q = this.others[i]; if (q === p) continue; const mate = q.lead === p || p.lead === q; shy(q.body.x, q.body.y, mate ? 0.45 : 0.68, mate) }
     shy(eye.x, eye.y, 0.85, false)
-    const a = 1 - Math.exp(-dt * 4); p.vx += (wx - p.vx) * a; p.vy += (wy - p.vy) * a; const x0 = b.x, y0 = b.y; [b.x, b.y] = this.resolve(b.x + p.vx * dt, b.y + p.vy * dt)
+    const a = 1 - Math.exp(-dt * 4); p.vx += (wx - p.vx) * a; p.vy += (wy - p.vy) * a; const x0 = b.x, y0 = b.y; [b.x, b.y] = this.resolve(b.x + p.vx * dt, b.y + p.vy * dt); if (me >= 0) { X[me] = b.x; Y[me] = b.y }
     const v = Math.hypot(b.x - x0, b.y - y0) / dt; b.speed += (v - b.speed) * (1 - Math.exp(-dt * 7)); const h = this.city.ground(b.x, b.y); b.h += (h - b.h) * (1 - Math.exp(-dt * 12))
     const yaw = b.speed > 0.25 ? Math.atan2(p.vx, p.vy) : p.lead && p.lead.wait > 0 ? p.lead.body.yaw : b.yaw, dy2 = wrap(yaw - b.yaw) * (1 - Math.exp(-dt * 5)); b.yaw = wrap(b.yaw + dy2); b.turn += (clamp(-dy2 / dt * b.speed * 0.014, -0.1, 0.1) - b.turn) * a
     if (b.speed > 0.2) { const f = b.phase; b.phase += b.speed * dt / stride(b.speed, b.scale); if (Math.floor(f * 2) !== Math.floor(b.phase * 2)) { const d = Math.hypot(b.x - eye.x, b.y - eye.y); if (d < 17) this.onStep(d, Math.sin(Math.atan2(b.x - eye.x, b.y - eye.y) - eye.yaw), b, Math.floor(b.phase * 2) % 2 === 0) } }
@@ -216,19 +218,19 @@ export class Crowd {
 
   /** Moves everyone and hands the visible ones to the renderer. `shot` is what a story camera is looking at. */
   update(dt: number, t: number, hour: number, eye: Eye, cam: THREE.PerspectiveCamera, shot: number[] | null, coarse: boolean, sunny: boolean) {
-    const step = clamp(dt, 0.001, 0.06), dens = busy(hour) * this.amount, want = this.strollActs >> this.act & 1 ? Math.round(this.walkers.length * dens) : 0; cam.updateMatrixWorld(); this.frustum.setFromProjectionMatrix(this.pv.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)); const C = cam.position
+    const step = clamp(dt, 0.001, 0.06), dens = busy(hour) * this.amount * (coarse ? 0.62 : 1), want = this.strollActs >> this.act & 1 ? Math.round(this.walkers.length * dens) : 0; cam.updateMatrixWorld(); this.frustum.setFromProjectionMatrix(this.pv.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)); const C = cam.position
     let made = 0
     this.walkers.forEach((p, i) => {
       if (p.lead) return; const d = Math.hypot(p.body.x - eye.x, p.body.y - eye.y), use = i < want
       if (p.on && (d > 118 || (!use && !this.seen(p.body.x, p.body.y, C)))) { p.on = false; p.fade = 0 } else if (p.on && !use) { p.fade -= dt * 0.9; if (p.fade <= 0) p.on = false } else if (!p.on && use && made < (this.fresh ? 999 : 3)) { made++; this.spawn(p, eye, C) }
     })
     for (const p of this.people) if (p.lead) { const L = p.lead; if (L.on && !p.on) { const b = p.body, l = L.body; [b.x, b.y] = this.resolve(l.x + Math.cos(l.yaw) * 0.6 * p.slot, l.y - Math.sin(l.yaw) * 0.6 * p.slot); b.h = this.city.ground(b.x, b.y); b.yaw = l.yaw; b.speed = l.speed; p.vx = L.vx; p.vy = L.vy; p.on = true; p.fade = L.fade } if (!L.on) p.on = false; else if (p.fade > L.fade) p.fade = L.fade }
-    this.hits.length = 0; let talk = 0
+    this.hits.length = 0; let talk = 0, at = 0; this.on = 0; for (const p of this.people) if (p.on && p.row !== 0) { this.others[this.on] = p; this.ox[this.on] = p.body.x; this.oy[this.on++] = p.body.y }
     for (const p of this.people) {
       if (p.row === 0) continue; const b = p.body, d = Math.hypot(b.x - eye.x, b.y - eye.y), still = !!p.ring || !!p.path || !p.edge && !p.lead, there = p.rank < dens * 1.02 && (p.acts === undefined || (p.acts >> this.act & 1) === 1)
       if (still) { const here = there; if (here !== p.on && here) { p.on = true; if (d > 60 || this.fresh) p.fade = 1 } if (!here) { p.fade -= dt * 0.9; if (p.fade <= 0) p.on = false } if (p.on && d < 3) this.hits.push([b.x, b.y, 0.24]); if (p.on && p.ring && d < 26) talk += 1 / (1 + d * d * 0.02) }
       if (!p.on) continue; if (p.fade < 1 && (still ? there : p.lead ? p.lead.fade > p.fade : this.walkers.indexOf(p) < want)) p.fade = Math.min(1, p.fade + dt * 1.1)
-      if (p.sing) { b.lookYaw = 0.10 * Math.sin(t * 0.5 + b.seed * 9); b.lookPitch = 0.05 + 0.05 * Math.sin(t * 1.35 + b.seed * 2); b.turn = 0.022 * Math.sin(t * 1.35 + b.seed) } else if (!still || p.path) this.stroll(p, step, eye, t); else if (!p.ring && d < 70) { if (b.gesture !== 'photo') this.glance(p, eye, dt, t) }
+      if (p.sing) { b.lookYaw = 0.10 * Math.sin(t * 0.5 + b.seed * 9); b.lookPitch = 0.05 + 0.05 * Math.sin(t * 1.35 + b.seed * 2); b.turn = 0.022 * Math.sin(t * 1.35 + b.seed) } else if (!still || p.path) { while (at < this.on && this.others[at].row < p.row) at++; this.stroll(p, step, eye, t, this.others[at] === p && at < this.on ? at : -1) } else if (!p.ring && d < 70) { if (b.gesture !== 'photo') this.glance(p, eye, dt, t) }
     }
     for (const g of this.rings) if (g.who.length && near2(g.who[0].body.x, g.who[0].body.y, eye.x, eye.y) < 6400) this.converse(g, dt, t)
     this.chatter += (clamp(talk * 0.16) - this.chatter) * (1 - Math.exp(-dt * 1.5)); this.fresh = false
@@ -248,11 +250,11 @@ export class Crowd {
       if (b.gesture !== p.shown) { b.was = p.shown ?? b.gesture; b.mix = p.shown ? 0 : 1; p.shown = b.gesture } b.mix = Math.min(1, b.mix + slow * 1.5)
       // singing in long vowels, talking in syllables with a pause for breath
       const say = p.sing ? 0.45 + 0.35 * Math.sin(t * 2.7) * Math.sin(t * 0.9 + 1) : p.says ? Math.max(0, Math.sin(t * 13 + b.seed * 40) * 0.5 + Math.sin(t * 8.3 + b.seed * 9) * 0.45) * smooth(-0.55, -0.25, Math.sin(t * 1.1 + b.seed * 30)) : 0; b.mouth += (say - b.mouth) * (1 - Math.exp(-slow * 22))
-      const d = Math.hypot(b.x - C.x, b.y + C.z, b.h + 1 - C.y), cast = sunny && (near2(b.x, b.y, eye.x, eye.y) < 900 || d < 30); this.ball.center.set(b.x, b.h + 0.9, -b.y); p.veil = clamp(p.veil + (away(b) ? -1 : 1) * (dt > 0.5 ? 9 : dt) * 4.5); const f = (p.row === 0 ? 1 : p.fade) * p.veil; let show = this.frustum.intersectsSphere(this.ball) && d < 190 && f > 0.02 && !(p.row === 0 && eye.first && !shot) && !(p.front && (C.x - b.x) * p.front[0] - (C.z + b.y) * p.front[1] < 0.3)
+      const d = Math.hypot(b.x - C.x, b.y + C.z, b.h + 1 - C.y), cast = sunny && (coarse ? near2(b.x, b.y, eye.x, eye.y) < 400 : near2(b.x, b.y, eye.x, eye.y) < 900 || d < 30); this.ball.center.set(b.x, b.h + 0.9, -b.y); p.veil = clamp(p.veil + (away(b) ? -1 : 1) * (dt > 0.5 ? 9 : dt) * 4.5); const f = (p.row === 0 ? 1 : p.fade) * p.veil; let show = this.frustum.intersectsSphere(this.ball) && d < 190 && f > 0.02 && !(p.row === 0 && eye.first && !shot) && !(p.front && (C.x - b.x) * p.front[0] - (C.z + b.y) * p.front[1] < 0.3)
       // behind a house: looked for past both shoulders as well, so nobody pops out from a corner
       if (show && d > 9 && p.row) { const s = 0.8 / Math.max(1, d), sx = (b.y + C.z) * s, sy = -(b.x - C.x) * s, c = [C.x, -C.z, C.y], z = b.h + 1.6; if (this.clear(c, [b.x, b.y, z]) || this.clear(c, [b.x + sx, b.y + sy, z]) || this.clear(c, [b.x - sx, b.y - sy, z])) p.hid = 0; else p.hid++; if (p.hid > 4) show = false } else p.hid = 0
       if (!show && !(cast && f > 0.5) && !(p.row === 0 && eye.first)) continue
-      const far = d * zoom * (coarse ? 1.6 : 1); if (show && p.row && far < 21) D.push(far); F.add(p.row, b, t, show ? (far < this.fine || p.row === 0 && far < 5 ? 0 : far < this.middle || p.row === 0 ? 1 : far < 19 ? 2 : 3) : -1, f, cast && (f > 0.5 || p.row === 0) ? (d < 13 ? 2 : 3) : 0, d < 24 ? ground : null)
+      const far = d * zoom * (coarse ? 1.7 : 1); if (show && p.row && far < 21) D.push(far); F.add(p.row, b, t, show ? (far < this.fine || p.row === 0 && far < 5 ? 0 : far < this.middle || p.row === 0 ? 1 : far < 19 ? 2 : 3) : -1, f, cast && (f > 0.5 || p.row === 0) ? (d < 13 && !coarse || p.row === 0 ? 2 : 3) : 0, d < 24 ? ground : null)
     }
     D.sort((a, b) => a - b); const calm = 1 - Math.exp(-dt * 2); this.fine += (clamp(D[3] ?? 3.2, 1.6, 3.2) - this.fine) * calm; this.middle += (clamp(D[7] ?? 7.5, 4, 7.5) - this.middle) * calm
   }

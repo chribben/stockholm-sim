@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { hash, type City, type RoofFace } from '../core/data'
+import { HAND } from '../core/device'
 import { archPath, Geo, Kit, Scatter, T3 } from './builder'
 import type { DoorSpot } from './christmas'
 import type { Materials } from './materials'
@@ -73,6 +74,14 @@ export function box(g: Geo, m: THREE.Matrix4, w: number, h: number, d: number, a
 export const WW = 1.15, WH = 1.75
 export function windowKit() {
   const k = new Kit(), w = WW, h = WH
+  if (HAND) {
+    for (const s of [-1, 1]) k.box(0.13, h + 0.26, 0.05, s * (w / 2 + 0.065), 0, 0.02, 0, false, 'xz')
+    k.box(w, 0.13, 0.05, 0, h / 2 + 0.065, 0.02, 0, false, 'z'); k.box(w + 0.34, 0.07, 0.12, 0, -h / 2 - 0.085, 0.05, 0)
+    for (const s of [-1, 1]) k.box(0.065, h, 0.03, s * (w / 2 - 0.032), 0, 0.022, 1, false, 'z')
+    k.box(w, 0.065, 0.03, 0, h / 2 - 0.032, 0.022, 1, false, 'z'); k.box(w, 0.07, 0.03, 0, -h / 2 + 0.035, 0.022, 1, false, 'z'); k.box(0.085, h, 0.034, 0, 0, 0.022, 1, false, 'z')
+    for (const y of [h / 6, -h / 6]) k.box(w - 0.1, 0.03, 0.03, 0, y, 0.02, 1, false, 'z')
+    return k.build()
+  }
   for (const s of [-1, 1]) k.box(0.13, h + 0.26, 0.05, s * (w / 2 + 0.065), 0, 0.02, 0)
   k.box(w, 0.13, 0.05, 0, h / 2 + 0.065, 0.02, 0); k.box(w + 0.34, 0.07, 0.12, 0, -h / 2 - 0.085, 0.05, 0)
   for (const s of [-1, 1]) k.box(0.065, h, 0.055, s * (w / 2 - 0.032), 0, 0.022, 1)

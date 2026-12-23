@@ -43,6 +43,8 @@ Every push to `main` builds the game and publishes it on GitHub Pages (`.github/
 
 The slider at the bottom right changes the time of day, and with it how many people are out. Settings has season, walking speed, look speed, picture quality and the number of people. Visited places and settings are saved in the browser.
 
+Phones and tablets get a lighter town: fewer people out, simpler windows and shadows, no contact shadows, and at most 60 pictures a second. The sharpness follows what the phone can keep up with, and a phone that cannot hold 60 gets an even 30. High in Settings gives the full effects on a phone too.
+
 ## The places
 
 Stortorget, Schantzska huset, Börshuset, Storkyrkan, the Royal Palace, Saint George, Tyska kyrkan, Mårten Trotzigs gränd and the runestone at Kåkbrinken. At Christmas there is a tenth, Julmarknaden (the Christmas market). Texts and camera positions are in `src/content/sites.ts`.
@@ -76,7 +78,7 @@ The number of white stones on Schantzska huset is approximate.
 - Three.js draws everything. There are no image or sound files: surfaces, sky, people, wind, water, gulls, voices, bells, fire and carols are generated in code. The carols (Stilla natt, O Tannenbaum, Deck the Halls and Jingle Bells) are old enough to be free to use.
 - `scripts/fetch-osm.mjs` and `scripts/fetch-elevation.mjs` download the source data (`npm run fetch`).
 - `scripts/build-city.mjs` turns it into `public/data/city.json` and `public/data/fields.bin` (`npm run city`, about 10 seconds).
-- `src/world` builds the town, `src/render` does light and sky, `src/player` handles walking and the camera, `src/people` makes everyone else (`head.ts` shapes faces, `body.ts` sculpts bodies and clothes, `pose.ts` moves them, `crowd.ts` decides where they go, `folk.ts` draws them, `pigeons.ts` does the birds), `src/core/guide.ts` finds the way to the next stop, `src/core/season.ts` picks the season, and `src/main.ts` ties it together.
+- `src/world` builds the town, `src/render` does light and sky, `src/player` handles walking and the camera, `src/people` makes everyone else (`head.ts` shapes faces, `body.ts` sculpts bodies and clothes, `pose.ts` moves them, `crowd.ts` decides where they go, `folk.ts` draws them, `pigeons.ts` does the birds), `src/core/guide.ts` finds the way to the next stop, `src/core/season.ts` picks the season, `src/core/device.ts` spots phones, `src/core/pace.ts` keeps an even rhythm, and `src/main.ts` ties it together.
 
 - The past lives in `src/time`: `town1520.ts` and `castle1697.ts` build the two moments with the houses in `old.ts` and the church in `church.ts`, `fire.ts` and `smoke.ts` make the fire, `cast.ts` lists the people, and `shift.ts` handles the crossing itself.
 - Christmas lives in `src/world/christmas-plan.ts` (where things stand), `christmas.ts` (stalls, goat, garlands), `greenery.ts` (spruces and lights), `src/render/snow.ts` (snowfall and footprints) and `src/audio/choir.ts` (the carols).

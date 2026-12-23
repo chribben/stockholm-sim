@@ -3,7 +3,7 @@ import { clamp, lerp, smooth, type City } from '../core/data'
 import { stride } from '../people/pose'
 
 type Seg = [number, number, number, number]
-const EYE = 1.68, RADIUS = 0.3, WALK = 3.6, RUN = 7.6
+const EYE = 1.68, RADIUS = 0.3, WALK = 3.6, RUN = 7.6, NONE: [number, number, number][] = []
 export type View = 'third' | 'first'
 
 /** Walking on the real street grid, seen from behind or through your own eyes, with collisions against every wall and the quay edge. */
@@ -67,6 +67,9 @@ export class Player {
   /** Steps out of whatever stands here in this time, to the nearest free spot. */
   unstick() { if (this.free(this.x, this.y)) return; for (let r = 0.4; r < 24; r += 0.4) for (let i = 0; i < 16; i++) { const a = i / 16 * 6.283 + r, x = this.x + Math.cos(a) * r, y = this.y + Math.sin(a) * r; if (this.free(x, y)) { this.place(x, y, this.yaw, this.pitch); return } } }
   place(x: number, y: number, yaw: number, pitch = 0) { this.x = x; this.y = y; this.yaw = this.tYaw = yaw; this.pitch = this.tPitch = pitch; this.heading = yaw; this.vx = this.vy = this.speed = 0; this.h = this.ch = this.city.ground(x, y); this.snap = true }
+  private round = new Map<string, [number, number, number][]>(); private sorted: unknown = null; private count = -1
+  /** Sorts the round obstacles by place, so only those close by are looked at. */
+  private sort() { this.sorted = this.circles; this.count = this.circles.length; this.round.clear(); for (const c of this.circles) { const R = c[2] + RADIUS + 0.5; for (let i = Math.floor((c[0] - R) / 8); i <= Math.floor((c[0] + R) / 8); i++) for (let j = Math.floor((c[1] - R) / 8); j <= Math.floor((c[1] + R) / 8); j++) { const k = i + ',' + j, a = this.round.get(k); if (a) a.push(c); else this.round.set(k, [c]) } } }
   /** Moves out of any wall; returns the resolved position. */
   resolve(x: number, y: number): [number, number] {
     for (let it = 0; it < 4; it++) {
@@ -75,7 +78,8 @@ export class Player {
         const dx = s[2] - s[0], dy = s[3] - s[1], t = clamp(((x - s[0]) * dx + (y - s[1]) * dy) / (dx * dx + dy * dy || 1)), px = x - s[0] - dx * t, py = y - s[1] - dy * t, d = Math.hypot(px, py)
         if (d < RADIUS && d > 1e-5) { x += px / d * (RADIUS - d); y += py / d * (RADIUS - d); hit = true }
       }
-      for (const [cx, cy, r] of this.circles) { const px = x - cx, py = y - cy, d = Math.hypot(px, py), R = r + RADIUS; if (d < R && d > 1e-5) { x = cx + px / d * R; y = cy + py / d * R; hit = true } }
+      if (this.sorted !== this.circles || this.count !== this.circles.length) this.sort()
+      for (const [cx, cy, r] of this.round.get(Math.floor(x / 8) + ',' + Math.floor(y / 8)) ?? NONE) { const px = x - cx, py = y - cy, d = Math.hypot(px, py), R = r + RADIUS; if (d < R && d > 1e-5) { x = cx + px / d * R; y = cy + py / d * R; hit = true } }
       if (!hit) break
     }
     const F = this.fence; if (F) { const px = x - F.x, py = y - F.y, d = Math.hypot(px, py); if (d > F.r) { x = F.x + px / d * F.r; y = F.y + py / d * F.r } }

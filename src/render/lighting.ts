@@ -19,13 +19,14 @@ export const G = {
   uFolkSh: u<THREE.Texture | null>(null), uFolkM: u(new THREE.Matrix4()), uFolkOn: u(0), uFolkAo: u<THREE.Texture | null>(null), uFolkC: u(new THREE.Vector2()), // shadows of people, redrawn every frame
   // other times: more cloud, 1 = snow lies, 1 = the old unlevelled paving; a fire that lights its surroundings (place, strength)
   uCover: u(0), uSnow: u(XMAS ? 1 : 0), uPast: u(0), uFire: u(new THREE.Vector4(0, 0, 0, 0)), uBurn: u(new THREE.Vector4(0, 0, 0, 0)),
+  uLean: u(0), // 1 = the lighter picture for phones
   uPrints: u<THREE.Texture | null>(null), uPrintC: u(new THREE.Vector3(0, 0, 32)), // footprints in the snow: centre and size
 }
 export type GlobalUniforms = typeof G
 
 export const GLSL_COMMON = (XMAS ? '#define SNOW\n' : '') + /* glsl */`
 uniform float uTime, uFog, uMist, uLamp, uAmb, uNight, uWet, uLit, uSnow, uPast; uniform vec4 uFire, uBurn;
-uniform vec3 uSunDir, uSunCol, uZen, uHor, uGlow, uCloud, uLampCol;
+uniform vec3 uSunDir, uSunCol, uZen, uHor, uGlow, uCloud, uLampCol; uniform float uLean;
 uniform vec4 uFrame, uShadowC, uLampPos[8];
 uniform sampler2D uHeights, uFieldA, uFieldB, uSunField, uFacade, uNoise;
 vec2 cityUv(vec2 xz){ return vec2((xz.x-uFrame.x)/uFrame.z, 1.0-(xz.y-uFrame.y)/uFrame.z); }

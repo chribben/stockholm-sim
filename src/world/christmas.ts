@@ -1,6 +1,7 @@
 // Christmas in Gamla stan: the red market stalls and what they sell, lit spruces, the straw goat, garlands, wreaths and flames by the doors.
 import * as THREE from 'three'
 import { hash, type City } from '../core/data'
+import { HAND } from '../core/device'
 import { cityMaterial } from '../render/lighting'
 import { Geo, Scatter, T3 } from './builder'
 import { GOODS, SD, SW, type Plan, type Stall } from './christmas-plan'
@@ -14,6 +15,8 @@ const RED = C('#8a2419'), WOOD = C('#b08a5c'), DARK = C('#2b2522'), CREAM = C('#
 /** Surface kinds: 0 matt, 1 painted boards, 2 glossy, 3 straw, 4 knitted, 5 candy stripes, 6 snow on a roof, above the lamps. */
 interface Skin { c: V; k?: number; glow?: number }
 
+/** Fewer corners on small round things, for phones. */
+const thin = (n: number, r = 0) => HAND && r < 0.13 ? Math.max(5, Math.round(n * 0.62)) : n
 /** Builds shapes in a local frame. Every vertex knows its surface, and how much light of its own (or of the stall's lamp) it has. */
 class Model {
   readonly g = new Geo({ color: 3, aK: 4 }); m = new THREE.Matrix4(); private v = new THREE.Vector3(); private n3 = new THREE.Matrix3()
@@ -32,9 +35,9 @@ class Model {
     for (let i = 0; i < P.count; i++) { v.fromBufferAttribute(P as THREE.BufferAttribute, i).applyMatrix4(M); const a = [v.x, v.y, v.z]; v.fromBufferAttribute(n as THREE.BufferAttribute, i).applyMatrix3(N).normalize(); this.g.vert(a, [v.x, v.y, v.z], { color: s.c, aK: [t ? t.getX(i) * us : 0, t ? t.getY(i) * vs : 0, s.k ?? 0, s.glow ?? 0] }) }
     if (geo.index) for (let i = 0; i < geo.index.count; i++) this.g.idx.push(i0 + geo.index.getX(i)); else for (let i = 0; i < P.count; i++) this.g.idx.push(i0 + i)
   }
-  cyl(r0: number, r1: number, h: number, x: number, y: number, z: number, s: Skin, seg = 10, rx = 0, rz = 0, ry = 0) { this.add(new THREE.CylinderGeometry(r1, r0, h, seg), new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(rx, ry, rz)).setPosition(x, y, z), s, 6.283 * Math.max(r0, r1), h) }
-  ball(r: number, x: number, y: number, z: number, s: Skin, sy = 1, seg = 10) { this.add(new THREE.SphereGeometry(r, seg, Math.max(5, seg * 0.7 | 0)), new THREE.Matrix4().makeScale(1, sy, 1).setPosition(x, y, z), s, 6.283 * r, 3 * r) }
-  tube(pts: V[], r: number, s: Skin, seg = 14, sides = 7) { const c = new THREE.CatmullRomCurve3(pts.map(p => new THREE.Vector3(...p))); const g = new THREE.TubeGeometry(c, seg, r, sides), uv = g.getAttribute('uv'), l = c.getLength(); for (let i = 0; i < uv.count; i++) { const u = uv.getX(i); uv.setXY(i, uv.getY(i) * 6.283 * r, u * l) } this.add(g, new THREE.Matrix4(), s) }
+  cyl(r0: number, r1: number, h: number, x: number, y: number, z: number, s: Skin, seg = 10, rx = 0, rz = 0, ry = 0) { seg = thin(seg, Math.max(r0, r1)); this.add(new THREE.CylinderGeometry(r1, r0, h, seg), new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(rx, ry, rz)).setPosition(x, y, z), s, 6.283 * Math.max(r0, r1), h) }
+  ball(r: number, x: number, y: number, z: number, s: Skin, sy = 1, seg = 10) { seg = thin(seg, r); this.add(new THREE.SphereGeometry(r, seg, Math.max(5, seg * 0.7 | 0)), new THREE.Matrix4().makeScale(1, sy, 1).setPosition(x, y, z), s, 6.283 * r, 3 * r) }
+  tube(pts: V[], r: number, s: Skin, seg = 14, sides = 7) { seg = thin(seg, r * 2); sides = thin(sides, r * 2); const c = new THREE.CatmullRomCurve3(pts.map(p => new THREE.Vector3(...p))); const g = new THREE.TubeGeometry(c, seg, r, sides), uv = g.getAttribute('uv'), l = c.getLength(); for (let i = 0; i < uv.count; i++) { const u = uv.getX(i); uv.setXY(i, uv.getY(i) * 6.283 * r, u * l) } this.add(g, new THREE.Matrix4(), s) }
   shape(sh: THREE.Shape, d: number, q: THREE.Matrix4, s: Skin) { this.add(new THREE.ExtrudeGeometry(sh, { depth: d, bevelEnabled: false, curveSegments: 5 }), q, s) }
 }
 const heart = (r: number) => { const s = new THREE.Shape(); s.moveTo(0, -r); s.bezierCurveTo(-r * 1.5, -r * 0.1, -r * 0.9, r * 1.1, 0, r * 0.45); s.bezierCurveTo(r * 0.9, r * 1.1, r * 1.5, -r * 0.1, 0, -r); return s }

@@ -1,6 +1,7 @@
 // Pigeons on the squares: they peck, stroll about and take off when somebody comes too close.
 import * as THREE from 'three'
 import { clamp, smooth, type City } from '../core/data'
+import { HAND } from '../core/device'
 import { XMAS } from '../core/season'
 import { cityMaterial } from '../render/lighting'
 import { surface } from '../world/sculpt'
@@ -23,7 +24,7 @@ export class Pigeons {
     const P: number[] = [], N: number[] = [], W: number[] = [], I: number[] = [], e = 0.0006
     const cap = (a: number[], b: number[], r0: number, r1: number) => (x: number, y: number, z: number) => { const v = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], w = [x - a[0], y - a[1], z - a[2]], t = clamp((w[0] * v[0] + w[1] * v[1] + w[2] * v[2]) / (v[0] ** 2 + v[1] ** 2 + v[2] ** 2)); return Math.hypot(w[0] - v[0] * t, w[1] - v[1] * t, w[2] - v[2] * t) - r0 - (r1 - r0) * t }
     const ell = (c: number[], s: number[]) => (x: number, y: number, z: number) => (Math.hypot((x - c[0]) / s[0], (y - c[1]) / s[1], (z - c[2]) / s[2]) - 1) * Math.min(...s), smin = (a: number, b: number, k: number) => { const h = Math.max(k - Math.abs(a - b), 0) / k; return Math.min(a, b) - h * h * k * 0.25 }
-    const add = (parts: ((x: number, y: number, z: number) => number)[], lo: [number, number, number], hi: [number, number, number], cell: number, wing: number) => { const d = (x: number, y: number, z: number) => parts.reduce((v, f) => smin(v, f(x, y, z), 0.022), 1), { pos, idx } = surface(d, lo, hi, cell), o = P.length / 3; for (let i = 0; i < pos.length; i += 3) { const [x, y, z] = pos.slice(i, i + 3), n = [d(x + e, y, z) - d(x - e, y, z), d(x, y + e, z) - d(x, y - e, z), d(x, y, z + e) - d(x, y, z - e)], l = Math.hypot(...n) || 1; P.push(x, y, z); N.push(n[0] / l, n[1] / l, n[2] / l); W.push(wing) } for (const k of idx) I.push(o + k) }
+    const add = (parts: ((x: number, y: number, z: number) => number)[], lo: [number, number, number], hi: [number, number, number], cell: number, wing: number) => { const d = (x: number, y: number, z: number) => parts.reduce((v, f) => smin(v, f(x, y, z), 0.022), 1), { pos, idx } = surface(d, lo, hi, cell * (HAND ? 1.7 : 1)), o = P.length / 3; for (let i = 0; i < pos.length; i += 3) { const [x, y, z] = pos.slice(i, i + 3), n = [d(x + e, y, z) - d(x - e, y, z), d(x, y + e, z) - d(x, y - e, z), d(x, y, z + e) - d(x, y, z - e)], l = Math.hypot(...n) || 1; P.push(x, y, z); N.push(n[0] / l, n[1] / l, n[2] / l); W.push(wing) } for (const k of idx) I.push(o + k) }
     add([ell([0, 0.125, 0], [0.052, 0.050, 0.100]), cap([0, 0.150, 0.066], [0, 0.205, 0.096], 0.031, 0.021), ell([0, 0.216, 0.104], [0.020, 0.020, 0.024]), cap([0, 0.213, 0.122], [0, 0.207, 0.146], 0.006, 0.003), ell([0, 0.118, -0.135], [0.028, 0.010, 0.072])], [-0.06, 0.06, -0.22], [0.06, 0.25, 0.16], 0.0095, 0)
     for (const s of [-1, 1]) { add([cap([0.021 * s, 0.085, 0.004], [0.021 * s, 0.006, 0.010], 0.0055, 0.0050), cap([0.021 * s, 0.006, 0.002], [0.021 * s, 0.005, 0.034], 0.0050, 0.0040)], [0.021 * s - 0.012, 0, -0.01], [0.021 * s + 0.012, 0.09, 0.045], 0.0055, 0); add([ell([0.165 * s, 0, 0], [0.135, 0.007, 0.052])], [0.165 * s - 0.14, -0.01, -0.06], [0.165 * s + 0.14, 0.01, 0.06], 0.010, s) }
     // wings are drawn flat around y = 0, the shader folds them to the body or beats them
@@ -42,7 +43,8 @@ export class Pigeons {
   update(dt: number, eye: { x: number; y: number; yaw: number; speed: number }, people: Iterable<{ on: boolean; row: number; body: { x: number; y: number; sit: number; speed: number } }>, hour: number, cam: THREE.Vector3) {
     const near = this.birds.some(b => Math.hypot(b.x - cam.x, b.y + cam.z) < 110), show = near && hour > 5.2 && hour < 21.4; this.mesh.visible = this.shade.visible = show; if (!show) return
     const walkers = [...people].filter(p => p.on && p.row > 0 && !p.body.sit && p.body.speed > 0.3), A = this.at.array as Float32Array, D = this.act.array as Float32Array; dt = Math.min(dt, 0.06)
-    this.birds.forEach((b, i) => {
+    let shown = 0
+    this.birds.forEach(b => {
       if (b.fly) {
         b.t += dt / b.T; const u = Math.min(1, b.t), e = u * u * (3 - 2 * u); b.x = b.ax + (b.bx - b.ax) * e; b.y = b.ay + (b.by - b.ay) * e; b.z = b.top * Math.sin(Math.PI * u) ** 0.8; const yaw = Math.atan2(b.bx - b.ax, b.by - b.ay); b.yaw += Math.atan2(Math.sin(yaw - b.yaw), Math.cos(yaw - b.yaw)) * (1 - Math.exp(-dt * 9)); b.flap += dt * (u < 0.55 ? 48 : 30); if (b.t >= 1) { b.fly = 0; b.z = 0; b.wait = 0.4 + this.rnd() }
       } else {
@@ -52,7 +54,7 @@ export class Pigeons {
         else if (b.go > 0) { b.go -= dt; const v = 0.34, x = b.x + Math.sin(b.yaw) * v * dt, y = b.y + Math.cos(b.yaw) * v * dt, [p, q] = this.resolve(x, y); if (Math.hypot(p - x, q - y) > 0.004) { b.yaw += 2; b.go = 0 } else { b.x = x; b.y = y } b.peck = 0.16 * Math.max(0, Math.sin(b.go * 17)) }
         else if ((b.wait -= dt) <= 0) { if (this.rnd() < 0.5) { b.go = 0.6 + this.rnd() * 1.8; const out = Math.hypot(b.x - b.home[0], b.y - b.home[1]) > 9; b.yaw = out ? Math.atan2(b.home[0] - b.x, b.home[1] - b.y) : b.yaw + (this.rnd() - 0.5) * 2.4 } b.wait = 0.6 + this.rnd() * 1.8 } else b.peck = 1.25 * smooth(0.35, 0.9, Math.sin(b.wait * 9 + b.seed * 9))
       }
-      const o = i * 4; A[o] = b.x; A[o + 1] = this.city.ground(b.x, b.y) + b.z; A[o + 2] = -b.y; A[o + 3] = b.yaw; D[o] = b.fly ? Math.min(1, b.t * 9, (1 - b.t) * 7 + 0.05) : 0; D[o + 1] = b.flap; D[o + 2] = b.peck; D[o + 3] = b.seed
-    }); this.at.needsUpdate = this.act.needsUpdate = true
+      if (Math.hypot(b.x - cam.x, b.y + cam.z) > (HAND ? 55 : 110)) return; const o = shown++ * 4; A[o] = b.x; A[o + 1] = this.city.ground(b.x, b.y) + b.z; A[o + 2] = -b.y; A[o + 3] = b.yaw; D[o] = b.fly ? Math.min(1, b.t * 9, (1 - b.t) * 7 + 0.05) : 0; D[o + 1] = b.flap; D[o + 2] = b.peck; D[o + 3] = b.seed
+    }); (this.mesh.geometry as THREE.InstancedBufferGeometry).instanceCount = shown; this.at.needsUpdate = this.act.needsUpdate = true
   }
 }

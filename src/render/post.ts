@@ -6,18 +6,18 @@ import { G, GLSL_COMMON } from './lighting'
 
 /** Ray-marched mist: sun shafts between the roofs by day, halos around the lanterns by night. It is soft, so half the size is enough. */
 class MistPass extends Pass {
-  readonly rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }); readonly size = new THREE.Uniform(new THREE.Vector2(1, 1)); private mat: THREE.ShaderMaterial
+  readonly rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }); readonly size = new THREE.Uniform(new THREE.Vector2(1, 1)); private mat: THREE.ShaderMaterial; private part = 2
   constructor(private cam: THREE.PerspectiveCamera) {
     super('Mist'); this.needsSwap = false; this.needsDepthTexture = true
-    this.fullscreenMaterial = this.mat = new THREE.ShaderMaterial({ uniforms: { ...G, tDepth: { value: null }, uInv: { value: new THREE.Matrix4() }, uCam: { value: new THREE.Vector3() }, uNF: { value: new THREE.Vector2() } }, depthTest: false, depthWrite: false, vertexShader: 'varying vec2 u; void main(){ u=position.xy*0.5+0.5; gl_Position=vec4(position.xy,1.,1.); }',
+    this.fullscreenMaterial = this.mat = new THREE.ShaderMaterial({ uniforms: { ...G, tDepth: { value: null }, uInv: { value: new THREE.Matrix4() }, uCam: { value: new THREE.Vector3() }, uNF: { value: new THREE.Vector2() }, uSteps: { value: 18 } }, depthTest: false, depthWrite: false, vertexShader: 'varying vec2 u; void main(){ u=position.xy*0.5+0.5; gl_Position=vec4(position.xy,1.,1.); }',
       fragmentShader: GLSL_COMMON + /* glsl */`
-      uniform highp sampler2D tDepth; uniform mat4 uInv; uniform vec3 uCam; uniform vec2 uNF; varying vec2 u;
+      uniform highp sampler2D tDepth; uniform mat4 uInv; uniform vec3 uCam; uniform vec2 uNF; uniform int uSteps; varying vec2 u;
       void main(){
         float depth=texture2D(tDepth,u).r; vec4 q=uInv*vec4(u*2.0-1.0,depth*2.0-1.0,1.0); vec3 P=q.xyz/q.w; vec3 v=P-uCam; float L=length(v); vec3 d=v/L; L=min(L,240.0);
         float n=texture2D(uNoise,gl_FragCoord.xy/256.0).a; n=fract(n+fract(uTime*7.13)*0.618);
         float cs=dot(d,uSunDir); float g=0.72; float ph=(1.0-g*g)/pow(1.0+g*g-2.0*g*cs,1.5)*0.0796+0.022;
         vec3 sum=vec3(0.0); float prev=0.0;
-        for(int i=0;i<18;i++){ float t=(float(i)+n)/18.0; float s=L*t*t; vec3 p=uCam+d*s; float ds=s-prev; prev=s; vec2 cu=cityUv(p.xz); float inC=inCity(cu);
+        for(int i=0;i<18;i++){ if(i>=uSteps) break; float t=(float(i)+n)/float(uSteps); float s=L*t*t; vec3 p=uCam+d*s; float ds=s-prev; prev=s; vec2 cu=cityUv(p.xz); float inC=inCity(cu);
           float gr=texture2D(uHeights,cu).r; float h=max(p.y-gr,0.0);
           float wisp=0.55+0.9*texture2D(uNoise,p.xz*0.011+vec2(uTime*0.004,p.y*0.03)).r;
           float den=exp(-h*0.055)*wisp*uMist;
@@ -25,9 +25,11 @@ class MistPass extends Pass {
           sum+=ds*den*(uSunCol*ph*sunField(p)+uLampCol*e*uLamp*1.05*exp(-dh*dh*0.10)*inC); }
         gl_FragColor=vec4(sum*0.0062,uNF.x*uNF.y/(uNF.y-(uNF.y-uNF.x)*depth)); }` })
   }
+  /** Takes effect at the next resize. */
+  set lean(on: boolean) { this.part = on ? 3 : 2; this.mat.uniforms.uSteps.value = on ? 10 : 18 }
   update() { const u = this.mat.uniforms; (u.uInv.value as THREE.Matrix4).multiplyMatrices(this.cam.matrixWorld, this.cam.projectionMatrixInverse); (u.uCam.value as THREE.Vector3).setFromMatrixPosition(this.cam.matrixWorld); (u.uNF.value as THREE.Vector2).set(this.cam.near, this.cam.far) }
   override setDepthTexture(t: THREE.Texture) { this.mat.uniforms.tDepth.value = t }
-  override setSize(w: number, h: number) { this.rt.setSize(Math.ceil(w / 2), Math.ceil(h / 2)); this.size.value.set(this.rt.width, this.rt.height) }
+  override setSize(w: number, h: number) { this.rt.setSize(Math.ceil(w / this.part), Math.ceil(h / this.part)); this.size.value.set(this.rt.width, this.rt.height) }
   override render(r: THREE.WebGLRenderer) { r.setRenderTarget(this.rt); r.render(this.scene, this.camera) }
 }
 /** Lays the mist over the picture. Each point borrows from the neighbours at its own distance, so edges stay clean. */
@@ -42,18 +44,50 @@ class MistEffect extends Effect {
     { attributes: EffectAttribute.DEPTH, blendFunction: BlendFunction.NORMAL, uniforms: new Map<string, THREE.Uniform>([['tMist', new THREE.Uniform(mist.rt.texture)], ['uMistSize', mist.size]]) })
   }
 }
-/** Measures how bright the view is, so the eye can adapt between open squares and deep lanes. */
+/**
+ * Measures how bright the view is and lets the eye adapt between open squares and deep lanes.
+ * All of it stays on the graphics chip. Reading the number back would make the processor wait, which shows as a small jerk.
+ */
 class MeterPass extends Pass {
-  private rt = new THREE.WebGLRenderTarget(24, 14, { depthBuffer: false }); private buf = new Uint8Array(24 * 14 * 4); private n = 0; private busy = false; level = 0.2; ready = false
+  private rt = new THREE.WebGLRenderTarget(24, 14, { depthBuffer: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }); private n = 0
+  private eye = [0, 1].map(() => new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter })); private look: THREE.ShaderMaterial; private adapt: THREE.ShaderMaterial
+  /** How much brighter or darker than usual the eye sees right now, as a picture of a single point. */
+  readonly now = new THREE.Uniform<THREE.Texture | null>(null)
+  /** What the eye aims for, the exposure, the seconds passed, and how many pictures it may still jump instead of glide. */
+  key = 0.2; base = 1; dt = 0; snap = 3
   constructor(mist: THREE.Texture) {
-    super('Meter'); this.needsSwap = false
-    this.fullscreenMaterial = new THREE.ShaderMaterial({ uniforms: { t: { value: null }, m: { value: mist } }, depthTest: false, depthWrite: false, vertexShader: 'varying vec2 u; void main(){ u=position.xy*0.5+0.5; gl_Position=vec4(position.xy,1.,1.); }',
+    super('Meter'); this.needsSwap = false; const vertexShader = 'varying vec2 u; void main(){ u=position.xy*0.5+0.5; gl_Position=vec4(position.xy,1.,1.); }'
+    this.look = new THREE.ShaderMaterial({ uniforms: { t: { value: null }, m: { value: mist } }, depthTest: false, depthWrite: false, vertexShader,
       fragmentShader: 'varying vec2 u; uniform sampler2D t,m; void main(){ float s=0.; for(int i=0;i<4;i++) for(int j=0;j<4;j++){ vec2 q=u+(vec2(float(i),float(j))-1.5)*vec2(0.0104,0.0178); vec3 c=min(texture2D(t,q).rgb+texture2D(m,q).rgb,vec3(3.0)); s+=log2(max(dot(c,vec3(0.2126,0.7152,0.0722)),0.0006)); } gl_FragColor=vec4(vec3((s/16.0+11.0)/14.0),1.); }' })
+    this.adapt = new THREE.ShaderMaterial({ uniforms: { t: { value: this.rt.texture }, was: { value: null }, uKey: { value: 0 }, uDt: { value: 0 }, uSnap: { value: 1 } }, depthTest: false, depthWrite: false, vertexShader,
+      fragmentShader: /* glsl */`uniform sampler2D t,was; uniform float uKey,uDt,uSnap; void main(){ float s=0.0, w=0.0;
+        for(int y=0;y<14;y++) for(int x=0;x<24;x++){ float k=(y>9?0.45:1.0)*(1.0-abs(float(x)-11.5)/22.0); s+=texelFetch(t,ivec2(x,y),0).r*k; w+=k; }
+        float level=exp2(s/w*14.0-11.0), want=clamp(pow(uKey/level,0.62),0.78,2.7), a=texelFetch(was,ivec2(0),0).r;
+        gl_FragColor=vec4(uSnap>0.5?want:a+(want-a)*(1.0-exp(-uDt*(want<a?2.6:1.3)))); }` })
+    this.fullscreenMaterial = this.look
   }
   render(r: THREE.WebGLRenderer, input: THREE.WebGLRenderTarget | null) {
-    if (this.busy || this.n++ % 5) return
-    ;(this.fullscreenMaterial as THREE.ShaderMaterial).uniforms.t.value = input!.texture; r.setRenderTarget(this.rt); r.render(this.scene, this.camera); this.busy = true
-    r.readRenderTargetPixelsAsync(this.rt, 0, 0, 24, 14, this.buf).then(() => { let s = 0, w = 0; for (let y = 0; y < 14; y++) for (let x = 0; x < 24; x++) { const k = (y > 9 ? 0.45 : 1) * (1 - Math.abs(x - 11.5) / 22); s += this.buf[(y * 24 + x) * 4] * k; w += k } this.level = 2 ** (s / w / 255 * 14 - 11); this.ready = true }).catch(() => {}).finally(() => { this.busy = false })
+    if (this.snap > 0 || this.n++ % 4 === 0) { this.look.uniforms.t.value = input!.texture; this.fullscreenMaterial = this.look; r.setRenderTarget(this.rt); r.render(this.scene, this.camera) }
+    const u = this.adapt.uniforms; u.was.value = this.eye[0].texture; u.uKey.value = this.key / this.base; u.uDt.value = this.dt; u.uSnap.value = this.snap > 0 ? 1 : 0; if (this.snap > 0) this.snap--
+    this.fullscreenMaterial = this.adapt; r.setRenderTarget(this.eye[1]); r.render(this.scene, this.camera); this.eye.reverse(); this.now.value = this.eye[0].texture
+  }
+}
+/** Smooths jagged edges in the finished picture. Much cheaper than drawing every edge four times, which is what a computer does. */
+class EdgeEffect extends Effect {
+  constructor(eye: THREE.Uniform) {
+    super('Edges', /* glsl */`
+      uniform float uEdge, uSee; uniform sampler2D tEye;
+      // bright lights are held back while edges are mixed, or a single lamp would spread over its neighbours
+      vec3 calm(vec3 c,float k){ return c/(1.0+dot(c,vec3(0.2126,0.7152,0.0722))*k); }
+      float seen(vec3 c){ return sqrt(dot(c,vec3(0.2126,0.7152,0.0722))); }
+      void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor){
+        outputColor=inputColor; if(uEdge<0.5) return; float k=uSee*texelFetch(tEye,ivec2(0),0).r*2.4, g=sqrt(k); vec2 e=texelSize;
+        vec3 M=calm(inputColor.rgb,k); float m=seen(M)*g, a=seen(calm(texture2D(inputBuffer,uv+vec2(-e.x,e.y)).rgb,k))*g, b=seen(calm(texture2D(inputBuffer,uv+e).rgb,k))*g, c=seen(calm(texture2D(inputBuffer,uv-e).rgb,k))*g, d=seen(calm(texture2D(inputBuffer,uv+vec2(e.x,-e.y)).rgb,k))*g;
+        float lo=min(m,min(min(a,b),min(c,d))), hi=max(m,max(max(a,b),max(c,d))); if(hi-lo<max(0.045,hi*0.11)) return;
+        vec2 v=vec2((c+d)-(a+b),(a+c)-(b+d)); v=clamp(v/(min(abs(v.x),abs(v.y))+max((a+b+c+d)*0.03125,0.0078)),-6.0,6.0)*e;
+        vec3 A=0.5*(calm(texture2D(inputBuffer,uv-v*0.1667).rgb,k)+calm(texture2D(inputBuffer,uv+v*0.1667).rgb,k)), B=A*0.5+0.25*(calm(texture2D(inputBuffer,uv-v*0.5).rgb,k)+calm(texture2D(inputBuffer,uv+v*0.5).rgb,k));
+        float l=seen(B)*g; vec3 q=l<lo||l>hi?A:B; outputColor=vec4(q/max(1.0-dot(q,vec3(0.2126,0.7152,0.0722))*k,0.004),inputColor.a); }`,
+    { blendFunction: BlendFunction.NORMAL, uniforms: new Map<string, THREE.Uniform>([['uEdge', new THREE.Uniform(0)], ['uSee', new THREE.Uniform(1)], ['tEye', eye]]) })
   }
 }
 /** Remembers how far away everything in a picture is, measured along the ground from where you stand. */
@@ -70,9 +104,9 @@ class GrabPass extends Pass {
 }
 /** Exposure, filmic curve and a gentle warm/cool split, vignette and grain. */
 class FinishEffect extends Effect {
-  constructor() {
+  constructor(eye: THREE.Uniform) {
     super('Finish', /* glsl */`
-      uniform float uExp, uFade, uFocus, uT, uWave, uRush; uniform sampler2D tOld, tFar, tNoise; uniform vec2 uHere;
+      uniform sampler2D tEye; uniform float uExp, uFade, uFocus, uT, uWave, uRush; uniform sampler2D tOld, tFar, tNoise; uniform vec2 uHere;
       vec3 toLin(vec3 c){ return mix(c/12.92,pow((c+0.055)/1.055,vec3(2.4)),step(0.04045,c)); }
       // The picture from before stays where the wave has not come yet. At its edge the air glows, and days and nights pass over what is about to go.
       vec3 otherTime(vec3 now,vec2 uv){
@@ -84,7 +118,7 @@ class FinishEffect extends Effect {
       vec3 rrt(vec3 v){ vec3 a=v*(v+0.0245786)-0.000090537; vec3 b=v*(0.983729*v+0.4329510)+0.238081; return a/b; }
       vec3 film(vec3 c){ const mat3 A=mat3(0.59719,0.07600,0.02840,0.35458,0.90834,0.13383,0.04823,0.01566,0.83777); const mat3 B=mat3(1.60475,-0.10208,-0.00327,-0.53108,1.10813,-0.07276,-0.07367,-0.00605,1.07602); return clamp(B*rrt(A*(c*1.08)),0.0,1.0); }
       void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor){
-        vec3 c=film(max(inputColor.rgb,0.0)*uExp);
+        vec3 c=film(max(inputColor.rgb,0.0)*uExp*texelFetch(tEye,ivec2(0),0).r);
         float l=dot(c,vec3(0.2126,0.7152,0.0722));
         c=mix(c,c*vec3(0.94,0.99,1.10),(1.0-smoothstep(0.0,0.34,l))*0.55);
         c=mix(c,c*vec3(1.045,1.0,0.945),smoothstep(0.3,0.9,l)*0.7);
@@ -94,35 +128,43 @@ class FinishEffect extends Effect {
         float gr=fract(sin(dot(uv*vec2(1231.7,917.3)+uT,vec2(12.9898,78.233)))*43758.5453)-0.5; c=max(c+gr*(0.0006+0.030*c),0.0);
         if(uWave>=0.0) c=otherTime(c,uv);
         outputColor=vec4(c*(1.0-uFade),1.0); }`,
-    { blendFunction: BlendFunction.NORMAL, uniforms: new Map<string, THREE.Uniform>([['uWave', new THREE.Uniform(-1)], ['uRush', new THREE.Uniform(0)], ['tOld', new THREE.Uniform(null)], ['tFar', new THREE.Uniform(null)], ['tNoise', new THREE.Uniform(null)], ['uHere', new THREE.Uniform(new THREE.Vector2(0.5, 0.4))], ['uExp', new THREE.Uniform(1)], ['uFade', new THREE.Uniform(0)], ['uFocus', new THREE.Uniform(0)], ['uT', new THREE.Uniform(0)]]) })
+    { blendFunction: BlendFunction.NORMAL, uniforms: new Map<string, THREE.Uniform>([['uWave', new THREE.Uniform(-1)], ['uRush', new THREE.Uniform(0)], ['tOld', new THREE.Uniform(null)], ['tFar', new THREE.Uniform(null)], ['tNoise', new THREE.Uniform(null)], ['uHere', new THREE.Uniform(new THREE.Vector2(0.5, 0.4))], ['tEye', eye], ['uExp', new THREE.Uniform(1)], ['uFade', new THREE.Uniform(0)], ['uFocus', new THREE.Uniform(0)], ['uT', new THREE.Uniform(0)]]) })
   }
 }
 
 export class Post {
-  readonly composer: EffectComposer; readonly ao: { configuration: Record<string, unknown>; enabled: boolean }; private finish = new FinishEffect(); readonly mist: MistPass; readonly meter: MeterPass; private base = 1; private adapt = 1; key = 0.2; readonly bloom: BloomEffect
+  readonly composer: EffectComposer; readonly ao: { configuration: Record<string, unknown>; enabled: boolean }; private finish: FinishEffect; private edge: EdgeEffect; readonly mist: MistPass; readonly meter: MeterPass; private thin = 1; readonly bloom: BloomEffect
   private readonly grab: GrabPass; private old: THREE.FramebufferTexture | null = null; private readonly here = new THREE.Vector3()
-  constructor(private renderer: THREE.WebGLRenderer, scene: THREE.Scene, private camera: THREE.PerspectiveCamera) {
-    this.composer = new EffectComposer(renderer, { frameBufferType: THREE.HalfFloatType, multisampling: 4 })
+  constructor(private renderer: THREE.WebGLRenderer, scene: THREE.Scene, private camera: THREE.PerspectiveCamera, lean = false) {
+    this.mist = new MistPass(camera); this.meter = new MeterPass(this.mist.rt.texture); this.finish = new FinishEffect(this.meter.now); this.edge = new EdgeEffect(this.meter.now)
+    this.composer = new EffectComposer(renderer, { frameBufferType: THREE.HalfFloatType, multisampling: lean ? 0 : 4 })
     this.composer.outputBuffer.samples = 0 // only the town itself has edges to smooth, the effects after it do not
     this.composer.addPass(new RenderPass(scene, camera))
     const ao = new N8AOPostPass(scene, camera, innerWidth, innerHeight)
     Object.assign(ao.configuration, { aoRadius: 1.4, distanceFalloff: 0.8, intensity: 2.1, halfRes: true, depthAwareUpsampling: true, gammaCorrection: false, aoSamples: 14, denoiseSamples: 8, denoiseRadius: 12, color: new THREE.Color(0.02, 0.015, 0.02) })
+    // falling snow is see-through, and for that the effect would go through and redraw the whole town for every picture
+    ;(ao as unknown as { autoDetectTransparency: boolean }).autoDetectTransparency = false
     this.composer.addPass(ao); this.ao = ao
     this.composer.addPass(this.grab = new GrabPass(camera, this.here)); this.finish.uniforms.get('tFar')!.value = this.grab.rt.texture
-    this.mist = new MistPass(camera); this.meter = new MeterPass(this.mist.rt.texture)
     this.bloom = new BloomEffect({ mipmapBlur: true, luminanceThreshold: 1.05, luminanceSmoothing: 0.35, intensity: 0.85, radius: 0.72 })
-    this.composer.addPass(this.mist); this.composer.addPass(this.meter); this.composer.addPass(new EffectPass(camera, new MistEffect(this.mist), this.bloom, this.finish))
+    this.composer.addPass(this.mist); this.composer.addPass(this.meter); this.composer.addPass(new EffectPass(camera, this.edge, new MistEffect(this.mist), this.bloom, this.finish))
+    const size = this.bloom.setSize.bind(this.bloom); this.bloom.setSize = (w, h) => size(Math.ceil(w * this.thin), Math.ceil(h * this.thin)); this.lean = lean
   }
-  set exposure(v: number) { this.base = v }
+  /** A lighter set of effects, for phones: no contact shadows, smoother edges done afterwards, and mist and glow in a smaller size. Call resize after it. */
+  set lean(on: boolean) {
+    this.ao.enabled = !on; this.composer.multisampling = on ? 0 : 4; this.composer.outputBuffer.samples = 0; this.edge.uniforms.get('uEdge')!.value = on ? 1 : 0; this.mist.lean = on; this.thin = on ? 0.5 : 1
+    ;(this.bloom as unknown as { mipmapBlurPass: { levels: number } }).mipmapBlurPass.levels = on ? 5 : 8
+  }
+  set exposure(v: number) { this.meter.base = v; this.finish.uniforms.get('uExp')!.value = v; this.edge.uniforms.get('uSee')!.value = v }
+  /** How bright the picture should be on the whole. */
+  set key(v: number) { this.meter.key = v }
   /** Jump straight to the right exposure after a cut. */
-  settle() { this.meter.ready = false; this.snap = 3 }
-  private snap = 3
+  settle() { this.meter.snap = 3 }
   set fade(v: number) { this.finish.uniforms.get('uFade')!.value = v }
   get fade() { return this.finish.uniforms.get('uFade')!.value as number }
   set focus(v: number) { this.finish.uniforms.get('uFocus')!.value = v }
   render(dt: number) {
-    if (this.meter.ready) { const want = Math.min(2.7, Math.max(0.78, (this.key / (this.meter.level * this.base)) ** 0.62)); if (this.snap > 0) { this.adapt = want; this.snap--; this.meter.ready = false } else this.adapt += (want - this.adapt) * (1 - Math.exp(-dt * (want < this.adapt ? 2.6 : 1.3))) }
-    this.finish.uniforms.get('uExp')!.value = this.base * this.adapt
+    this.meter.dt = dt
     this.finish.uniforms.get('uT')!.value = Math.random(); this.composer.render(dt) }
   resize(w: number, h: number) { this.composer.setSize(w, h) }
   /** Keeps the next picture, seen from `here`, so another time can spread out over it. */

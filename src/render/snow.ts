@@ -17,6 +17,8 @@ export class Snowfall {
       fragmentShader: 'varying float vA; varying vec3 vC; void main(){ vec2 p=gl_PointCoord*2.0-1.0; float a=smoothstep(1.0,0.35,length(p)); gl_FragColor=vec4(vC,vA*a); }' })
     this.mesh = new THREE.Points(g, m); this.mesh.frustumCulled = false; this.mesh.matrixAutoUpdate = false; this.mesh.renderOrder = 6
   }
+  /** Fewer flakes, for phones. They are strewn at random, so any part of them fills the air evenly. */
+  set lean(on: boolean) { this.mesh.geometry.setDrawRange(0, on ? 3200 : Infinity) }
   set density(v: number) { this.amount.value = v; this.mesh.visible = v > 0 }
 }
 
