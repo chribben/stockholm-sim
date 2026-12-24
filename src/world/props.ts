@@ -3,6 +3,7 @@ import { hash, type City } from '../core/data'
 import { XMAS } from '../core/season'
 import { G } from '../render/lighting'
 import { Geo, Kit, Scatter, T3 } from './builder'
+import type { StreetDetail } from './detail'
 import type { Materials } from './materials'
 
 /** The classic Stockholm lantern: a tapering glass housing with a little crown. */
@@ -26,12 +27,31 @@ export function buildLamps(city: City, mat: Materials) {
   return { group, ranged }
 }
 
-export function buildTrees(city: City, mat: Materials) {
+export function buildTrees(city: City, mat: Materials, detail: StreetDetail) {
   const group = new THREE.Group(), k = new Kit(), R = (i: number) => hash(i * 91 + 5)
   k.add(new THREE.CylinderGeometry(0.13, 0.24, 3.4, 7), 0, T3(0, 1.7, 0)); const lg = new Geo({ uv: 2 })
   for (let i = 0; i < 7; i++) { const a = i * 2.4, l = 2.3 + R(i) * 1.2, g = new THREE.CylinderGeometry(0.03, 0.09, l, 5); g.translate(0, l / 2, 0); g.applyMatrix4(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(Math.sin(a) * 0.62, 0, Math.cos(a) * 0.62)).setPosition(0, 2.7 + R(i + 9) * 0.6, 0)); k.add(g) }
-  // without leaves you see how the branches divide, twice over
-  if (XMAS) { const grow = (p: THREE.Vector3, d: THREE.Vector3, l: number, r: number, n: number, s: number) => { const e = p.clone().addScaledVector(d, l), q = new THREE.CylinderGeometry(r * 0.55, r, l, n > 1 ? 5 : 3, 1, true); q.translate(0, l / 2, 0); q.applyMatrix4(new THREE.Matrix4().compose(p, new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d), new THREE.Vector3(1, 1, 1))); k.add(q); if (n) for (let i = 0; i < (n > 1 ? 4 : 3); i++) { const a = R(s + i) * 6.283, w = 0.45 + R(s + i + 7) * 0.35, b = d.clone().add(new THREE.Vector3(Math.cos(a) * w, 0.18, Math.sin(a) * w)).normalize(); grow(p.clone().lerp(e, 0.5 + 0.5 * R(s + i + 3)), b, l * (0.52 + R(s + i + 11) * 0.22), r * 0.52, n - 1, s * 5 + i * 17 + 1) } }; for (let i = 0; i < 7; i++) { const a = i * 2.4, d = new THREE.Vector3(0, 1, 0).applyEuler(new THREE.Euler(Math.sin(a) * 0.62, 0, Math.cos(a) * 0.62)); grow(new THREE.Vector3(0, 2.7 + R(i + 9) * 0.6, 0), d, 2.0 + R(i) * 1.0, 0.085, 3, i * 40 + 300) } }
+  // Keep the trunk and main branches in the distant tree, sharing the full vertex buffer.
+  const branches = k.g.idx.slice()
+  if (XMAS) {
+    const grow = (p: THREE.Vector3, d: THREE.Vector3, l: number, r: number, n: number, s: number) => {
+      const e = p.clone().addScaledVector(d, l), q = new THREE.CylinderGeometry(r * 0.55, r, l, n > 1 ? 5 : 3, 1, true)
+      q.translate(0, l / 2, 0)
+      q.applyMatrix4(new THREE.Matrix4().compose(p, new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d), new THREE.Vector3(1, 1, 1)))
+      const start = k.g.idx.length
+      k.add(q)
+      if (n >= 2) branches.push(...k.g.idx.slice(start))
+      if (n) for (let i = 0; i < (n > 1 ? 4 : 3); i++) {
+        const a = R(s + i) * 6.283, w = 0.45 + R(s + i + 7) * 0.35
+        const b = d.clone().add(new THREE.Vector3(Math.cos(a) * w, 0.18, Math.sin(a) * w)).normalize()
+        grow(p.clone().lerp(e, 0.5 + 0.5 * R(s + i + 3)), b, l * (0.52 + R(s + i + 11) * 0.22), r * 0.52, n - 1, s * 5 + i * 17 + 1)
+      }
+    }
+    for (let i = 0; i < 7; i++) {
+      const a = i * 2.4, d = new THREE.Vector3(0, 1, 0).applyEuler(new THREE.Euler(Math.sin(a) * 0.62, 0, Math.cos(a) * 0.62))
+      grow(new THREE.Vector3(0, 2.7 + R(i + 9) * 0.6, 0), d, 2.0 + R(i) * 1.0, 0.085, 3, i * 40 + 300)
+    }
+  }
   const v = new THREE.Vector3(), e = new THREE.Euler(), m = new THREE.Matrix4()
   for (let i = 0; i < 86; i++) {
     const a = R(i) * 6.283, u = R(i + 200) * 2 - 1, r = 0.62 + 0.38 * R(i + 400), q = Math.sqrt(1 - u * u), cx = Math.cos(a) * q * 2.35 * r, cy = 5.3 + u * 2.15 * r, cz = Math.sin(a) * q * 2.35 * r, s = 0.85 + R(i + 600) * 0.65
@@ -40,7 +60,11 @@ export function buildTrees(city: City, mat: Materials) {
   }
   const tr = new Scatter(120, { iTint: 3 }), lf = new Scatter(120, { iTint: 3 })
   city.d.trees.forEach(([x, y, z], i) => { const s = 0.78 + R(i + 50) * 0.55, h = R(i + 99), M = T3(x, z, -y, R(i) * 6.28, s, s * (0.9 + R(i + 3) * 0.25), s), t = [0.50 + h * 0.42, 0.62 + h * 0.10, 0.30]; tr.add(M, { iTint: t }); lf.add(M, { iTint: t }) })
-  for (const q of tr.build(k.build(), mat.bark, { cast: true })) group.add(q)
+  const distant = new THREE.Uint16BufferAttribute(branches, 1)
+  for (const q of tr.build(k.build(), mat.bark, { cast: true })) {
+    if (XMAS) detail.branches(q, distant)
+    group.add(q)
+  }
   if (!XMAS) for (const q of lf.build(lg.build()!, mat.leaf, { cast: true })) { q.customDepthMaterial = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: mat.leaf.map, alphaTest: 0.42, side: THREE.DoubleSide }); group.add(q) }
   return group
 }

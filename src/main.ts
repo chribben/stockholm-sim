@@ -46,7 +46,7 @@ async function boot() {
   try { world = new World(canvas) } catch { fail('This browser can’t show 3D graphics (WebGL 2)'); return }
   let city; try { city = await loadCity(f => { bar.style.transform = `scaleX(${f * 0.3})` }) } catch { fail('The city data didn’t load. Reload the page to try again.'); return }
   await world.build(city, (l, f) => progress(l, 0.3 + f * 0.7))
-  const cam = world.camera, player = new Player(cam, city, canvas), sound = new Ambience(); player.circles.push(...world.circles)
+  const cam = world.camera, player = new Player(cam, city, canvas, $('joystick')), sound = new Ambience(); player.circles.push(...world.circles)
   const controls = new WalkingControls(canvas, touch)
   const guide = new Guide(city, (x, y) => player.resolve(x, y))
   const crowd = new Crowd(city, world.folk, (x, y) => player.resolve(x, y), (a, b) => guide.clear(a, b), world.seats, [...SITES.map(s => s.pos as [number, number]), [17, -7]], world.plan); player.bodies = () => crowd.solid(); const pigeons = new Pigeons(city, (x, y) => player.resolve(x, y)); world.scene.add(pigeons.mesh); world.folk.shScene.add(pigeons.shade); player.place(17, -7, -72 * Math.PI / 180, 0.02)
@@ -168,7 +168,7 @@ async function boot() {
   // ---- settings
   const quality = $<HTMLSelectElement>('quality'), sens = $<HTMLInputElement>('sens'); quality.value = store.get('quality', 'auto'); if (!quality.value) quality.value = 'auto'; sens.value = String(store.get('sens', 1)); player.sensitivity = +sens.value
   // a phone remembers how sharp a picture it could keep up with
-  if (HAND) { world.best = clamp(+store.get('sharp', world.best) || world.best, 0.8, 1.5); document.addEventListener('visibilitychange', () => { if (document.hidden) store.set('sharp', world.best) }) }
+  if (HAND) { world.best = clamp(+store.get('sharp', world.best) || world.best, 1.15, 1.75); document.addEventListener('visibilitychange', () => { if (document.hidden) store.set('sharp', world.best) }) }
   world.setQuality(quality.value)
   quality.onchange = () => { world.setQuality(quality.value); store.set('quality', quality.value) }; sens.oninput = () => { player.sensitivity = +sens.value; store.set('sens', +sens.value) }
   const pace = $<HTMLInputElement>('pace'), people = $<HTMLSelectElement>('people'), AMOUNT: Record<string, number> = { many: 1, some: 0.45, none: 0 }
@@ -328,13 +328,18 @@ async function boot() {
     player.place(17, -7, -72 * Math.PI / 180, player.view === 'third' ? 0.02 : 0.10); player.update(0); const t = { p: cam.position.clone(), q: cam.quaternion.clone(), fov: baseFov() }; cam.position.copy(shown.p); cam.quaternion.copy(shown.q); cam.fov = shown.fov; returning = true; if (!flyTo(t)) returning = false; else glideT = 4.2
     player.enabled = true; retarget(); marks(); canvas.focus({ preventScroll: true }); if (!touch) void player.lock()
     controls.update(0, false, returning)
-    if (!returningVisitor) say(touch ? 'Drag on the left to walk, right to look' : 'WASD to walk · Mouse to look · Esc for cursor', 8, 2)
+    if (!returningVisitor) say(touch ? 'Drag the stick to walk · Pull past the ring to run · Swipe to look' : 'WASD to walk · Mouse to look · Esc for cursor', 8, 2)
   }
   startBtn.onclick = enter
 
   let T = 0
   const loop = (now: number) => {
-    requestAnimationFrame(loop); const ms = world.pacer.step(now); if (ms && !dbg.hold) { world.calm = player.calm || mode !== 'walk'; advance(Math.min(0.1, Math.max(0.001, ms / 1000))) }
+    requestAnimationFrame(loop)
+    const ms = world.pacer.step(now)
+    if (!ms || dbg.hold || mode === 'map' || document.hidden) return
+    world.calm = player.calm || mode !== 'walk'
+    world.adapt(ms)
+    advance(Math.min(0.1, Math.max(0.001, ms / 1000)))
   }
   const advance = (dt: number, draw = true) => {
     T += dt

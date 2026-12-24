@@ -30,9 +30,9 @@ Every push to `main` builds the game and publishes it on GitHub Pages (`.github/
 
 | | Computer | Phone |
 |---|---|---|
-| Walk | W A S D or arrow keys | Drag on the left side |
-| Look | Mouse, or drag | Drag on the right side |
-| Run | Hold Shift | Drag further out |
+| Walk | W A S D or arrow keys | Drag the thumbstick (drag on the left when the interface is hidden) |
+| Look | Mouse, or drag | Drag outside the stick, on the right when the interface is hidden |
+| Run | Hold Shift | Pull past the outer ring |
 | See yourself, or look through your own eyes | V | Tap the camera |
 | Move the camera closer or further away | Scroll | |
 | Open a story | E | Tap the book |
@@ -51,7 +51,7 @@ The toolbar and clock fade while you walk and return when you stop. Hide the int
 
 The clock changes the time of day and how many people are out. Open Settings for the controls guide, season, walking speed, look speed, picture quality and crowd size. Visited places and settings are saved in the browser.
 
-Phones and tablets get a lighter town: fewer people out, simpler windows and shadows, no contact shadows, and at most 60 pictures a second. The sharpness follows what the phone can keep up with, and a phone that cannot hold 60 gets an even 30. High in Settings gives the full effects on a phone too.
+On phones and tablets, Automatic keeps nearby detail and simplifies distant ground and winter trees. It skips offscreen windows and doors, uses lighter shadows and aims for up to 60 frames per second. If the phone struggles, it tries a steady 30 before reducing resolution further. It can sharpen the picture again when you stand still. Choose High in Settings for full effects.
 
 ## Life in the streets
 

@@ -23,6 +23,7 @@
   </main>
 
   <div id="hud">
+    <div id="joystick" aria-hidden="true"><div id="thumb"></div></div>
     <div id="where"><p class="sign" id="street" lang="sv">Stortorget</p><p id="beside" lang="sv"></p></div>
     <button id="next" aria-label="Open the map"><svg id="needle" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="18.5"/><path d="M20 7l7.5 20L20 22.6 12.500 27z"/></svg><span><b id="nextName"></b><small id="nextInfo"></small></span></button>
     <nav id="tools" aria-label="Walking controls">
@@ -52,7 +53,7 @@
       <details id="controls">
         <summary>Controls</summary>
         <p class="keys">WASD to walk, Shift to run, mouse to look. Esc releases the mouse. Press V to switch views, M for the map and C for the clock. Press F to talk, E for stories and hold T to travel in time.</p>
-        <p class="touch">Drag on the left to walk or further to run. Drag on the right to look. Tap Talk above a person to start a conversation.</p>
+        <p class="touch">Drag the thumbstick to walk. Pull past the ring to run. Drag elsewhere to look. With the interface hidden, drag on the left to walk and on the right to look. Tap Talk above a person to chat.</p>
         <button id="hideFromSettings">Hide interface <kbd>H</kbd></button>
         <p>Tap or click anywhere to bring the controls back.</p>
       </details>

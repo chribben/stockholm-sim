@@ -145,13 +145,18 @@ export async function buildChristmas(city: City, mat: Materials, plan: Plan, doo
   // ---- stalls, by square
   const signs = new Geo({ uv: 2 }), green = new Map<string, ReturnType<typeof firGeo>>(), leafy = (x: number, y: number) => { const k = Math.floor(x / 90) + ',' + Math.floor(y / 90); let g = green.get(k); if (!g) green.set(k, g = firGeo()); return g }
   for (const part of [(s: Stall) => s.y > -100, (s: Stall) => s.y <= -100]) {
-    const m = new Model(), list = plan.stalls.filter(part); list.forEach((s, i) => {
+    // Cull each row separately, especially when looking away from the market lane.
+    const rows = new Map<number, Model>()
+    plan.stalls.filter(part).forEach((s, i) => {
+      if (!rows.has(s.yaw)) rows.set(s.yaw, new Model())
+      const m = rows.get(s.yaw)!
       const g = Math.min(...[-1, 0, 1].map(u => city.ground(s.x + Math.cos(s.yaw) * u, s.y - Math.sin(s.yaw) * u))) + 0.02, M = m.m = T3(s.x, g, -s.y, Math.PI - s.yaw); stall(m, s, i)
       const w = (x: number, y: number, z: number): V => { const v = new THREE.Vector3(x, y, z).applyMatrix4(M); return [v.x, v.y, v.z] }, n = new THREE.Vector3(0, 0.12, 1).transformDirection(M).toArray(), v0 = 1 - (s.goods + 1) / GOODS.length, v1 = 1 - s.goods / GOODS.length, z = REACH + 0.075
       const q = [[-0.92, 2.13, z, 0, v0], [0.92, 2.13, z, 1, v0], [0.92, 2.42, z + 0.03, 1, v1], [-0.92, 2.42, z + 0.03, 0, v1]].map(([a, b, c, e, f]) => signs.vert(w(a, b, c), n, { uv: [e, f] })); signs.quad(q[0], q[1], q[2], q[3])
       const e = (u: number): V => w((u - 0.5) * (SW + 0.4), EAVE - 0.07 - 0.08 * Math.sin(u * Math.PI * 3) ** 2, REACH + 0.03); rope(leafy(s.x, s.y), e, SW + 0.4, 0.085, i); for (let k = 0; k <= 15; k++) { const [x, y, d] = e((k + 0.5) / 16); lights.add(x, y - 0.03, d, 0.035, 0, 0.4 + 0.5 * hash(k + i * 20)) }
       lights.add(...w(0, 2.02, 0.05), 0.42, 2, 0.8)
-    }); put(m.g.build(), wares)
+    })
+    for (const row of rows.values()) put(row.g.build(), wares)
   }
   // ---- barrels to stand around with something hot
   { const m = new Model(); for (const [x, y] of plan.barrels) { m.m = T3(x, city.ground(x, y), -y, x); m.cyl(0.24, 0.30, 0.5, 0, 0.25, 0, { c: C('#6b4526'), k: 1, glow: 0.011 }, 16); m.cyl(0.30, 0.24, 0.5, 0, 0.75, 0, { c: C('#6b4526'), k: 1, glow: 0.011 }, 16); for (const [h, r] of [[0.16, 0.283], [0.44, 0.305], [0.60, 0.305], [0.86, 0.283]]) m.cyl(r, r, 0.045, 0, h, 0, { c: DARK, k: 2, glow: 0.011 }, 16); m.cyl(0.36, 0.36, 0.035, 0, 1.015, 0, { c: WOOD, k: 1, glow: 0.05 }, 20); m.cyl(0.06, 0.07, 0.10, 0.05, 1.08, 0.03, { c: C('#8a2419'), k: 2, glow: 0.8 }, 10); const p = new THREE.Vector3(0.05, 1.14, 0.03).applyMatrix4(m.m); lights.add(p.x, p.y, p.z, 0.07, 1); for (const a of [1.7, 3.6, 5.2]) m.cyl(0.028, 0.040, 0.095, Math.cos(a) * 0.22, 1.08, Math.sin(a) * 0.22, { c: CREAM, glow: 0.12 }, 9) } put(m.g.build(), wares) }

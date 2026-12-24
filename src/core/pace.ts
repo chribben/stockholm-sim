@@ -27,11 +27,57 @@ export class Pacer {
       if (k < 0.8 || this.slower > 3) { this.refresh = r; this.reset(); this.slower = 0 } else if (k < 1.2) this.refresh = r
     }
     const since = now - this.drawn; if (since < this.goal - this.refresh * 0.45) return 0
-    this.drawn = now; if (since > 90) { this.settle = 30; return since } // the page was hidden or busy, which says nothing about speed
+    this.drawn = now; if (since > 250) { this.settle = 30; return since }
     if (this.settle > 0) { this.settle--; this.mean = this.goal; return since }
     this.mean += (since - this.mean) * 0.04; if (this.mean > this.goal * 1.12 && !this.full) { this.every++; this.settle = 30 }
     return since
   }
   /** Start over at full speed, for example after the picture quality was changed. */
   reset() { this.every = this.hand ? Math.max(1, Math.round((this.slowest ? 33.4 : 16.7) / this.refresh)) : 1; this.settle = 30 }
+}
+
+/** Cap the total pixels too, so tablets and phones can use the same presets. */
+export function phoneLimit(width: number, height: number, density: number) {
+  return Math.min(density, 1.75, Math.max(0.9, Math.sqrt(1000000 / (width * height))))
+}
+
+/** Learn from real frame intervals. On phones try a steady 30 Hz before
+ * sacrificing small details, and allow resolution to recover at that pace. */
+export class Resolution {
+  private slow = 0
+  private good = 0
+  private trial = 0
+  private patience = 10
+  private average: number
+  private warmup = 1
+
+  constructor(private pacer: Pacer, private phone: boolean) {
+    this.average = pacer.goal
+  }
+
+  sample(ms: number, ratio: number, limit: number, calm: boolean) {
+    const p = this.pacer
+    if (ms > 250 || ms <= 0 || !p.full) return ratio
+    const dt = ms / 1000
+    if (this.warmup > 0) { this.warmup -= dt; return ratio }
+    this.average += (ms - this.average) * 0.06
+    if (this.average > p.goal * 1.08) { this.slow += dt; this.good = 0 }
+    else { this.slow = Math.max(0, this.slow - dt * 0.5); this.good += dt }
+    this.trial -= dt
+    const canPace = this.phone && !p.half && p.goal < 26
+    const floor = Math.min(limit, canPace ? 1.25 : this.phone ? 0.9 : 0.8)
+    if (this.slow > 0.75 && (ratio > floor || canPace)) {
+      if (ratio <= floor) p.half = true
+      else {
+        if (this.trial > 0) { this.patience = Math.min(this.patience * 3, 300); this.trial = 0 }
+        ratio = Math.max(floor, ratio - (this.average > p.goal * 1.35 ? 0.2 : 0.1))
+      }
+    } else if (this.good > this.patience && ratio < limit && calm) {
+      ratio = Math.min(limit, ratio + 0.1)
+      this.trial = 8
+    } else return ratio
+    this.average = p.goal
+    this.slow = this.good = 0
+    return ratio
+  }
 }

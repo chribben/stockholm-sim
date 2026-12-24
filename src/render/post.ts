@@ -26,7 +26,7 @@ class MistPass extends Pass {
         gl_FragColor=vec4(sum*0.0062,uNF.x*uNF.y/(uNF.y-(uNF.y-uNF.x)*depth)); }` })
   }
   /** Takes effect at the next resize. */
-  set lean(on: boolean) { this.part = on ? 3 : 2; this.mat.uniforms.uSteps.value = on ? 10 : 18 }
+  set lean(on: boolean) { this.part = on ? 3 : 2; this.mat.uniforms.uSteps.value = on ? 8 : 18 }
   update() { const u = this.mat.uniforms; (u.uInv.value as THREE.Matrix4).multiplyMatrices(this.cam.matrixWorld, this.cam.projectionMatrixInverse); (u.uCam.value as THREE.Vector3).setFromMatrixPosition(this.cam.matrixWorld); (u.uNF.value as THREE.Vector2).set(this.cam.near, this.cam.far) }
   override setDepthTexture(t: THREE.Texture) { this.mat.uniforms.tDepth.value = t }
   override setSize(w: number, h: number) { this.rt.setSize(Math.ceil(w / this.part), Math.ceil(h / this.part)); this.size.value.set(this.rt.width, this.rt.height) }
@@ -85,8 +85,15 @@ class EdgeEffect extends Effect {
         vec3 M=calm(inputColor.rgb,k); float m=seen(M)*g, a=seen(calm(texture2D(inputBuffer,uv+vec2(-e.x,e.y)).rgb,k))*g, b=seen(calm(texture2D(inputBuffer,uv+e).rgb,k))*g, c=seen(calm(texture2D(inputBuffer,uv-e).rgb,k))*g, d=seen(calm(texture2D(inputBuffer,uv+vec2(e.x,-e.y)).rgb,k))*g;
         float lo=min(m,min(min(a,b),min(c,d))), hi=max(m,max(max(a,b),max(c,d))); if(hi-lo<max(0.045,hi*0.11)) return;
         vec2 v=vec2((c+d)-(a+b),(a+c)-(b+d)); v=clamp(v/(min(abs(v.x),abs(v.y))+max((a+b+c+d)*0.03125,0.0078)),-6.0,6.0)*e;
-        vec3 A=0.5*(calm(texture2D(inputBuffer,uv-v*0.1667).rgb,k)+calm(texture2D(inputBuffer,uv+v*0.1667).rgb,k)), B=A*0.5+0.25*(calm(texture2D(inputBuffer,uv-v*0.5).rgb,k)+calm(texture2D(inputBuffer,uv+v*0.5).rgb,k));
-        float l=seen(B)*g; vec3 q=l<lo||l>hi?A:B; outputColor=vec4(q/max(1.0-dot(q,vec3(0.2126,0.7152,0.0722))*k,0.004),inputColor.a); }`,
+        vec3 A=0.5*(calm(texture2D(inputBuffer,uv-v*0.1667).rgb,k)+calm(texture2D(inputBuffer,uv+v*0.1667).rgb,k));
+        // Reserve the wider filter for high contrast silhouettes. Retain the
+        // centre sample on small details such as glazing bars and cobbles.
+        vec3 q=A;
+        if(hi-lo>0.18){
+          vec3 B=A*0.5+0.25*(calm(texture2D(inputBuffer,uv-v*0.5).rgb,k)+calm(texture2D(inputBuffer,uv+v*0.5).rgb,k));
+          float l=seen(B)*g; if(l>=lo&&l<=hi) q=B;
+        }
+        q=mix(q,M,0.2); outputColor=vec4(q/max(1.0-dot(q,vec3(0.2126,0.7152,0.0722))*k,0.004),inputColor.a); }`,
     { blendFunction: BlendFunction.NORMAL, uniforms: new Map<string, THREE.Uniform>([['uEdge', new THREE.Uniform(0)], ['uSee', new THREE.Uniform(1)], ['tEye', eye]]) })
   }
 }
@@ -125,7 +132,7 @@ class FinishEffect extends Effect {
         c=mix(vec3(l),c,1.08);
         vec2 q=(uv-0.5)*vec2(1.0,0.86); float vg=smoothstep(0.92,0.28,length(q)); c*=mix(0.74,1.0,vg);
         float side=smoothstep(0.62,0.0,uv.x)*uFocus; c*=1.0-side*0.35;
-        float gr=fract(sin(dot(uv*vec2(1231.7,917.3)+uT,vec2(12.9898,78.233)))*43758.5453)-0.5; c=max(c+gr*(0.0006+0.030*c),0.0);
+        if(uT>=0.0){ float gr=fract(sin(dot(uv*vec2(1231.7,917.3)+uT,vec2(12.9898,78.233)))*43758.5453)-0.5; c=max(c+gr*(0.0006+0.030*c),0.0); }
         if(uWave>=0.0) c=otherTime(c,uv);
         outputColor=vec4(c*(1.0-uFade),1.0); }`,
     { blendFunction: BlendFunction.NORMAL, uniforms: new Map<string, THREE.Uniform>([['uWave', new THREE.Uniform(-1)], ['uRush', new THREE.Uniform(0)], ['tOld', new THREE.Uniform(null)], ['tFar', new THREE.Uniform(null)], ['tNoise', new THREE.Uniform(null)], ['uHere', new THREE.Uniform(new THREE.Vector2(0.5, 0.4))], ['tEye', eye], ['uExp', new THREE.Uniform(1)], ['uFade', new THREE.Uniform(0)], ['uFocus', new THREE.Uniform(0)], ['uT', new THREE.Uniform(0)]]) })
@@ -153,7 +160,7 @@ export class Post {
   /** A lighter set of effects, for phones: no contact shadows, smoother edges done afterwards, and mist and glow in a smaller size. Call resize after it. */
   set lean(on: boolean) {
     this.ao.enabled = !on; this.composer.multisampling = on ? 0 : 4; this.composer.outputBuffer.samples = 0; this.edge.uniforms.get('uEdge')!.value = on ? 1 : 0; this.mist.lean = on; this.thin = on ? 0.5 : 1
-    ;(this.bloom as unknown as { mipmapBlurPass: { levels: number } }).mipmapBlurPass.levels = on ? 5 : 8
+    ;(this.bloom as unknown as { mipmapBlurPass: { levels: number } }).mipmapBlurPass.levels = on ? 4 : 8
   }
   set exposure(v: number) { this.meter.base = v; this.finish.uniforms.get('uExp')!.value = v; this.edge.uniforms.get('uSee')!.value = v }
   /** How bright the picture should be on the whole. */
@@ -165,7 +172,7 @@ export class Post {
   set focus(v: number) { this.finish.uniforms.get('uFocus')!.value = v }
   render(dt: number) {
     this.meter.dt = dt
-    this.finish.uniforms.get('uT')!.value = Math.random(); this.composer.render(dt) }
+    this.finish.uniforms.get('uT')!.value = this.ao.enabled ? Math.random() : -1; this.composer.render(dt) }
   resize(w: number, h: number) { this.composer.setSize(w, h) }
   /** Keeps the next picture, seen from `here`, so another time can spread out over it. */
   keep(here: THREE.Vector3) { this.here.copy(here); this.grab.want = true; this.finish.uniforms.get('tNoise')!.value = G.uNoise.value; const p = here.clone().project(this.camera); (this.finish.uniforms.get('uHere')!.value as THREE.Vector2).set(p.x * 0.5 + 0.5, p.y * 0.5 + 0.5) }

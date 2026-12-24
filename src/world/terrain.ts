@@ -6,8 +6,9 @@ import type { Textures } from '../render/textures'
 import { Geo, T3 } from './builder'
 import { box, trimGeo } from './buildings'
 import type { Materials } from './materials'
+import type { StreetDetail } from './detail'
 
-export function buildTerrain(city: City, mat: Materials) {
+export function buildTerrain(city: City, mat: Materials, detail: StreetDetail) {
   const group = new THREE.Group()
   for (let z = 0; z < city.n; z += 64) for (let x = 0; x < city.n; x += 64) {
     const x0 = city.x0 + x, y0 = city.y0 + z; let any = false
@@ -22,6 +23,7 @@ export function buildTerrain(city: City, mat: Materials) {
     }
     let o = 0; for (let j = 0; j < T; j++) for (let i = 0; i < T; i++) { const a = j * q + i; idx.set([a, a + 1, a + q + 1, a, a + q + 1, a + q], o); o += 6 }
     g.setAttribute('position', new THREE.BufferAttribute(p, 3)); g.setAttribute('normal', new THREE.BufferAttribute(n, 3)); g.setIndex(new THREE.BufferAttribute(idx, 1)); g.computeBoundingSphere()
+    detail.tile(g, T)
     const m = new THREE.Mesh(g, mat.ground); m.renderOrder = 1; m.receiveShadow = true; m.matrixAutoUpdate = false; group.add(m)
   }
   // surrounding land, sloping into the water at its shores

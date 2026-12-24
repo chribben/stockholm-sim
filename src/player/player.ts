@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { clamp, lerp, smooth, type City } from '../core/data'
 import { stride } from '../people/pose'
+import { sampleStick } from './stick'
 
 type Seg = [number, number, number, number]
 const EYE = 1.68, RADIUS = 0.3, WALK = 3.6, RUN = 7.6, NONE: [number, number, number][] = []
@@ -15,8 +16,14 @@ export class Player {
   yaw = 0; pitch = 0                     // yaw 0 = north, positive = turning right
   heading = 0; phase = 0; lean = 0; turning = 0; h = 0  // the body: where it faces, where it is in its stride
   view: View = 'third'; zoom = 3.3; pace = 1; private mix = 1; private reach = 3.3; private off = 0.4; private offV = 0; private reachV = 0; private lead = 0; private still = 9; private snap = true; private ch = 0
-  enabled = false; speed = 0; private vx = 0; private vy = 0; private tYaw = 0; private tPitch = 0
-  private keys = new Set<string>(); private grid = new Map<string, Seg[]>(); private readonly grids: Record<string, { grid: Map<string, Seg[]>; circles: [number, number, number][] }> = {}; private stick = { x: 0, y: 0, run: false }; private drag: { id: number; x: number; y: number } | null = null; private joy: { id: number; x: number; y: number } | null = null
+  private active = false
+  get enabled() { return this.active }
+  set enabled(value: boolean) { this.active = value; if (!value) this.stop() }
+  speed = 0; private vx = 0; private vy = 0; private tYaw = 0; private tPitch = 0
+  private keys = new Set<string>(); private grid = new Map<string, Seg[]>(); private readonly grids: Record<string, { grid: Map<string, Seg[]>; circles: [number, number, number][] }> = {}
+  private stick = { x: 0, y: 0, run: false }
+  private drag: { id: number; x: number; y: number } | null = null
+  private joy: { id: number; radius: number; x: number; y: number } | null = null
   onStep: (running: boolean) => void = () => {}; onView: (v: View) => void = () => {}
   /** People you can bump into: x, y, radius. */
   bodies: () => Iterable<[number, number, number]> = () => []
@@ -25,7 +32,7 @@ export class Player {
   /** Where another time ends: beyond this circle the past is lost in mist. */
   fence: { x: number; y: number; r: number } | null = null
 
-  constructor(readonly cam: THREE.PerspectiveCamera, readonly city: City, private el: HTMLElement) {
+  constructor(readonly cam: THREE.PerspectiveCamera, readonly city: City, private el: HTMLElement, private joystick: HTMLElement) {
     for (const b of city.d.buildings) for (const r of b.rings) for (let i = 0; i < r.length; i++) { const a = r[i], c = r[(i + 1) % r.length]; this.addSeg([a[0], a[1], c[0], c[1]]) }
     for (const s of city.d.shore) this.addSeg(s)
     this.grids.now = { grid: this.grid, circles: this.circles }
@@ -37,21 +44,54 @@ export class Player {
       this.keys.add(e.code)
       if (/^(Arrow|Space)/.test(e.code)) e.preventDefault()
     })
-    addEventListener('keyup', e => this.keys.delete(e.code)); addEventListener('blur', () => this.keys.clear())
+    addEventListener('keyup', e => this.keys.delete(e.code))
+    addEventListener('blur', () => this.stop())
+    addEventListener('resize', () => this.releaseStick())
+    document.addEventListener('visibilitychange', () => { if (document.hidden) this.stop() })
     el.addEventListener('wheel', e => { if (!this.enabled) return; e.preventDefault(); const d = clamp(e.deltaY, -60, 60) * 0.006; if (this.view === 'first') { if (d > 0.05) { this.zoom = 1.7; this.look('third') } } else if (this.zoom + d < 1.5) this.look('first'); else this.zoom = clamp(this.zoom + d, 1.5, 7) }, { passive: false })
     document.addEventListener('mousemove', e => { if (this.locked && this.enabled) this.turn(e.movementX * 0.0021, e.movementY * 0.0021) })
     el.addEventListener('pointerdown', e => {
       if (!this.enabled) return
-      if (e.pointerType === 'touch') { if (e.clientX < innerWidth * 0.42 && !this.joy) this.joy = { id: e.pointerId, x: e.clientX, y: e.clientY }; else if (!this.drag) this.drag = { id: e.pointerId, x: e.clientX, y: e.clientY }; return }
+      if (e.pointerType === 'touch') {
+        const box = this.joystick.getBoundingClientRect(), radius = box.width / 2
+        const x = box.left + radius, y = box.top + radius
+        // With the HUD hidden, keep the old free-standing left thumb control.
+        if (radius ? Math.hypot(e.clientX - x, e.clientY - y) <= radius + 5 : e.clientX < innerWidth * 0.42) {
+          if (this.joy) return
+          this.joy = { id: e.pointerId, x: radius ? x : e.clientX, y: radius ? y : e.clientY, radius: radius || 96 }
+          el.setPointerCapture(e.pointerId)
+          this.joystick.classList.add('held')
+          this.moveStick(e)
+          return
+        }
+        if (this.drag) return
+      }
       if (this.locked) return
       this.drag = { id: e.pointerId, x: e.clientX, y: e.clientY }; el.setPointerCapture(e.pointerId)
     })
     el.addEventListener('pointermove', e => {
-      if (this.joy?.id === e.pointerId) { const X = (e.clientX - this.joy.x) / 56, Y = (this.joy.y - e.clientY) / 56, l = Math.max(1, Math.hypot(X, Y)); this.stick.x = X / l; this.stick.y = Y / l; this.stick.run = l > 1.75 }
-      else if (this.drag?.id === e.pointerId) { const k = e.pointerType === 'touch' ? 0.0052 : 0.0040; this.turn(-(e.clientX - this.drag.x) * k * (e.pointerType === 'touch' ? 1 : 1), -(e.clientY - this.drag.y) * k); this.drag.x = e.clientX; this.drag.y = e.clientY }
+      if (this.joy?.id === e.pointerId) this.moveStick(e)
+      else if (this.drag?.id === e.pointerId) { const k = e.pointerType === 'touch' ? 0.0052 : 0.0040; this.turn(-(e.clientX - this.drag.x) * k, -(e.clientY - this.drag.y) * k); this.drag.x = e.clientX; this.drag.y = e.clientY }
     })
-    const up = (e: PointerEvent) => { if (this.drag?.id === e.pointerId) this.drag = null; if (this.joy?.id === e.pointerId) { this.joy = null; this.stick.x = this.stick.y = 0; this.stick.run = false } }
-    el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up)
+    const up = (e: PointerEvent) => {
+      if (this.drag?.id === e.pointerId) this.drag = null
+      if (this.joy?.id === e.pointerId) this.releaseStick()
+    }
+    el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up); el.addEventListener('lostpointercapture', up)
+  }
+  private moveStick(e: PointerEvent) {
+    const { x, y, radius } = this.joy!
+    const sample = sampleStick(e.clientX - x, e.clientY - y, radius, this.stick.run)
+    this.stick = sample
+    this.joystick.style.setProperty('--shift-x', `${sample.dx}px`)
+    this.joystick.style.setProperty('--shift-y', `${sample.dy}px`)
+    this.joystick.classList.toggle('running', sample.run)
+  }
+  private releaseStick() {
+    if (!this.joy) return
+    this.joy = null
+    this.stick = { x: 0, y: 0, run: false }
+    this.joystick.classList.remove('held', 'running')
   }
   /** True when neither you nor the view is moving. */
   get calm() { return this.speed < 0.1 && Math.abs(this.tYaw - this.yaw) + Math.abs(this.tPitch - this.pitch) < 0.002 && this.still > 0.5 }
@@ -64,8 +104,8 @@ export class Player {
   /** Let go of the walking controls when a conversation interrupts a step. */
   stop() {
     this.keys.clear()
-    this.joy = this.drag = null
-    this.stick = { x: 0, y: 0, run: false }
+    this.drag = null
+    this.releaseStick()
     this.vx = this.vy = this.speed = this.lean = this.turning = 0
     this.tYaw = this.yaw
     this.tPitch = this.pitch
