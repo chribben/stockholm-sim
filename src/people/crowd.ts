@@ -9,13 +9,15 @@ import type { Cast, Garb, Role } from '../time/cast'
 import type { Era } from '../time/era'
 import type { Wear } from './body'
 import { type Folk, type Look, ROWS } from './folk'
+import { faceHeight } from './interaction'
 import { type Body, type Gesture, stride } from './pose'
 
 interface Edge { from: number; to: number; len: number; ux: number; uy: number; l: number; r: number; pop: number; back: Edge }
-interface Person {
+export interface Person {
   row: number; body: Body; look: Look; on: boolean; fade: number; rank: number; vx: number; vy: number; sitOn?: Seat
   edge?: Edge; next?: Edge; pace: number; side: number; lat: number; wait: number; until: number; stuck: number; lead?: Person; slot: number
   ring?: Ring; own: Gesture; nod: number; veil: number; sing?: boolean; says?: boolean; shown?: Gesture; front?: [number, number]; hid: number
+  goods?: number; trade?: Role['trade']; royal?: boolean; resumeYaw?: number
   /** Only in the past: when they are there, how far up they look, and the way they keep walking. */
   acts?: number; up?: number; path?: [number, number][]; leg?: number; looks?: [Look, Look]
 }
@@ -44,6 +46,49 @@ export class Crowd {
   onStep: (d: number, pan: number, b: Body, left: boolean) => void = () => {}
   /** How much talking there is around you, 0 to 1. */
   chatter = 0
+  private speaker: Person | null = null
+  private speaking = 0
+  private subtitleTime = 0
+  private voiceLevel?: () => number | undefined
+  private lips?: number
+  private beforeTalk: Gesture = 'none'
+
+  /** Keep their path and their place in the group while they speak to the player. */
+  startTalk(p: Person) {
+    this.speaker = p
+    this.beforeTalk = p.body.gesture
+    if (!p.edge && !p.lead && !p.path) p.resumeYaw ??= p.body.yaw
+  }
+  speak(text: string, voiceLevel?: () => number | undefined) {
+    this.speaking = 0
+    this.subtitleTime = clamp(text.length / 15, 1.5, 9)
+    this.voiceLevel = voiceLevel
+  }
+  endTalk() {
+    const p = this.speaker
+    if (!p) return
+    p.says = false
+    this.voiceLevel = undefined
+    this.lips = undefined
+    this.speaking = 0
+    this.subtitleTime = 0
+    p.body.gesture = this.beforeTalk
+    this.speaker = null
+  }
+  private facePlayer(p: Person, eye: Eye, dt: number, t: number) {
+    const b = p.body, k = 1 - Math.exp(-dt * 7), dx = eye.x - b.x, dy = eye.y - b.y
+    const yaw = Math.atan2(dx, dy), pitch = Math.atan2(eye.h + 1.65 - faceHeight(b), Math.hypot(dx, dy))
+    if (!b.sit) b.yaw += wrap(yaw - b.yaw) * k
+    // The head bone turns about local +Y, opposite a clockwise compass bearing.
+    b.lookYaw += (clamp(wrap(b.yaw - yaw), -1.12, 1.12) - b.lookYaw) * k
+    b.lookPitch += (clamp(pitch, -0.4, 0.45) + 0.035 * Math.sin(t * 4) - b.lookPitch) * k
+    this.lips = this.voiceLevel?.()
+    // Let gestures continue across the short gaps between syllables.
+    this.speaking = (this.lips ?? 0) > 0.02 ? 0.3 : this.speaking - dt
+    p.says = this.lips === undefined ? (this.subtitleTime -= dt) > 0 : this.speaking > 0
+    if (b.sit && p.own === 'phone') b.gesture = 'lap'
+    else if (!b.sit && !['guard', 'carry', 'cup', 'candle'].includes(p.own)) b.gesture = p.says ? 'talk' : 'listen'
+  }
 
   constructor(private city: City, private folk: Folk, private resolve: (x: number, y: number) => [number, number], private clear: (a: number[], b: number[]) => boolean, seats: Seat[], private keep: [number, number][], private plan: Plan | null = null) {
     this.network(); this.me = this.person(0, 'none'); this.me.look = { old: 0.05, man: 0, beard: 0, fat: -0.1, bald: 0, wear: ['woman', 'hands', 'bob', XMAS ? 'santa' : 'beanie', 'raincoat', 'slim', 'boot'], colours: ['#dcae93', '#4a2c18', '#e8a20c', '#1d2738', '#2a201b', '#22466f', '#101114'].map(c => new THREE.Color(c)) }; this.me.body.seed = 0.31; this.me.body.head = 1; this.me.body.scale = 1; folk.dress(0, this.me.look)
@@ -64,7 +109,7 @@ export class Crowd {
       const p = this.role(q, this.rnd); if (q.beside && last) { p.lead = last; p.slot = 1; p.pace = last.pace } else if (!q.path) { const [x, y] = this.resolve(q.x, q.y), c = this.city.cell(q.x, q.y); if (Math.hypot(x - q.x, y - q.y) > 0.9 || this.city.roof[c] - this.city.terrain[c] >= 150) { this.people.pop(); continue } p.body.x = x; p.body.y = y }
       if (q.group) { let g = groups.get(q.group); if (!g) { groups.set(q.group, g = { who: [], speaker: 0, until: 0 }); this.rings.push(g) } g.who.push(p); p.ring = g } last = p
     }
-    for (let i = 0; i < cast.strollers; i++) { const p = this.role({ ...cast.stroller(() => this.rnd()), x: 0, y: 0, to: [0, 1], g: 'none' }, this.rnd), prev = this.walkers[i - 1]; p.rank = i / cast.strollers; if (prev && !prev.lead && this.rnd() < 0.34) { p.lead = prev; p.slot = this.rnd() < 0.5 ? 1 : -1; p.rank = prev.rank } this.walkers.push(p) }
+    for (let i = 0; i < cast.strollers; i++) { const p = this.role({ ...cast.stroller(() => this.rnd()), acts: cast.strollActs, x: 0, y: 0, to: [0, 1], g: 'none' }, this.rnd), prev = this.walkers[i - 1]; p.rank = i / cast.strollers; if (prev && !prev.lead && this.rnd() < 0.34) { p.lead = prev; p.slot = this.rnd() < 0.5 ? 1 : -1; p.rank = prev.rank } this.walkers.push(p) }
     this.times.set(era, this.all()); Object.assign(this, was)
   }
   /** Lets the people of another time take over. */
@@ -77,7 +122,7 @@ export class Crowd {
   private role(q: Role, rnd: () => number): Person {
     const r = () => rnd.call(this), g: Garb = q, look: Look = { old: g.old ?? 0.2, man: g.man ? 1 : 0, beard: g.beard ?? 0, fat: g.fat ?? 0, bald: 0, wear: g.wear.includes('veil') ? g.wear.filter(w => w !== 'bun') : g.wear, colours: g.colours.map(c => new THREE.Color(c)) }; if ((g.beard ?? 0) > 0.75) look.wear = [...look.wear, 'whiskers']
     const b: Body = { x: q.x, y: q.y, h: this.city.ground(q.x, q.y), yaw: Math.atan2(q.to[0] - q.x, q.to[1] - q.y), scale: g.scale ?? (g.man ? 0.96 + r() * 0.08 : 0.91 + r() * 0.07), head: g.head ?? 1, phase: r(), speed: 0, lean: 0, turn: 0, lookYaw: 0, lookPitch: 0, sit: 0, gesture: q.g, seed: r(), was: q.g, mix: 1, mouth: 0 }
-    const p: Person = { row: this.people.length, body: b, look, on: false, fade: 0, rank: 0, vx: 0, vy: 0, pace: q.pace ?? 1.0 + r() * 0.4, side: r() * 2 - 1, lat: 0, wait: 0, until: 1e9, stuck: 0, slot: 0, own: q.g, nod: 0, veil: 1, hid: 0, acts: q.acts, up: q.up, path: q.path, leg: q.path ? ((q.from ?? 0) + 1) % q.path.length : 0 }
+    const p: Person = { row: this.people.length, body: b, look, on: false, fade: 0, rank: 0, vx: 0, vy: 0, pace: q.pace ?? 1.0 + r() * 0.4, side: r() * 2 - 1, lat: 0, wait: 0, until: 1e9, stuck: 0, slot: 0, own: q.g, nod: 0, veil: 1, hid: 0, trade: q.trade, royal: q.royal, acts: q.acts, up: q.up, path: q.path, leg: q.path ? ((q.from ?? 0) + 1) % q.path.length : 0 }
     if (q.load) { p.looks = [{ ...look, wear: [...look.wear, q.load] }, look]; p.look = p.looks[p.leg! > 0 && p.leg! <= q.path!.length / 2 ? 0 : 1] } this.people.push(p); return p
   }
   private rnd() { this.seed = (Math.imul(this.seed, 1664525) + 1013904223) >>> 0; let t = this.seed; t ^= t >>> 15; t = Math.imul(t, 0x2c1b3c6d); t ^= t >>> 12; return (t >>> 0) / 4294967296 }
@@ -130,7 +175,7 @@ export class Crowd {
     const put = (x: number, y: number, yaw: number, g: Gesture, rank: number, up = 0) => { const p = this.person(this.people.length, g); Object.assign(p.body, { x, y, h: this.city.ground(x, y) + up, yaw }); p.body.gesture = p.own = g; p.rank = rank; return p }, wear = (p: Person, w: Wear[], c: Record<number, string> = {}) => { p.look.wear = w; for (const k in c) p.look.colours[k] = new THREE.Color(c[k]); this.folk.dress(p.row, p.look) }
     plan.stalls.forEach((s, i) => {
       const fx = Math.sin(s.yaw), fy = Math.cos(s.yaw), at = (f: number, u: number): [number, number] => [s.x + fx * f + fy * u, s.y + fy * f - fx * u], ring: Ring = { who: [], speaker: 0, until: 0 }, [x, y] = at(0.10, (this.rnd() - 0.5) * 0.9)
-      const p = put(x, y, s.yaw, this.pick<Gesture>(['none', 'none', 'cross', 'listen']), 0.1, 0.09); const she = i % 2; Object.assign(p.look, traits(p.body.seed, she ? 0 : 1, '#' + p.look.colours[1].getHexString()), { bald: 0 }); wear(p, [she ? 'woman' : 'man', 'hands', this.rnd() < 0.5 ? 'puffer' : 'coat', she ? 'bob' : 'crop', i % 5 < 3 ? 'santa' : 'beanie', 'slim', 'boot', 'scarf', ...(p.look.beard > 0.75 ? ['whiskers'] : []) as Wear[]]); p.ring = ring; p.front = [fx, fy]; ring.who.push(p)
+      const p = put(x, y, s.yaw, this.pick<Gesture>(['none', 'none', 'cross', 'listen']), 0.1, 0.09); const she = i % 2; Object.assign(p.look, traits(p.body.seed, she ? 0 : 1, '#' + p.look.colours[1].getHexString()), { bald: 0 }); wear(p, [she ? 'woman' : 'man', 'hands', this.rnd() < 0.5 ? 'puffer' : 'coat', she ? 'bob' : 'crop', i % 5 < 3 ? 'santa' : 'beanie', 'slim', 'boot', 'scarf', ...(p.look.beard > 0.75 ? ['whiskers'] : []) as Wear[]]); p.ring = ring; p.front = [fx, fy]; p.goods = s.goods; ring.who.push(p)
       const n = [1, 2, 1, 2, 0][i % 5]; for (let k = 0; k < n; k++) { const [a, b] = at(SD / 2 + 0.78 + this.rnd() * 0.15, n > 1 ? (k - 0.5) * 0.78 : (this.rnd() - 0.5) * 0.9), q = stand(a, b, x, y, this.pick<Gesture>(['none', 'pocket', 'listen', 'none']), 0.25 + this.rnd() * 0.5, ring); if (q && this.rnd() < 0.2) this.child(q) } this.rings.push(ring)
     })
     for (const [x, y] of plan.barrels) { const g: Ring = { who: [], speaker: 0, until: 0 }, a0 = this.rnd() * 6.28, n = 2 + Math.floor(this.rnd() * 2); for (let i = 0; i < n; i++) { const a = a0 + i / n * 6.283 + this.rnd() * 0.4; stand(x + Math.sin(a) * 0.86, y + Math.cos(a) * 0.86, x, y, i || n > 2 ? 'cup' : 'pocket', 0.3 + this.rnd() * 0.3, g) } if (g.who.length > 1) this.rings.push(g) }
@@ -208,7 +253,7 @@ export class Crowd {
     const k = 1 - Math.exp(-dt * 4); b.lookYaw += (yaw - b.lookYaw) * k; b.lookPitch += (pitch - b.lookPitch) * k
   }
   private converse(g: Ring, dt: number, t: number) {
-    const on = g.who.filter(p => p.on); for (const p of g.who) p.says = false; if (on.length < 2) { for (const p of on) this.glance(p, { x: 1e9, y: 0 } as Eye, dt, t); return } if ((g.until -= dt) < 0) { g.until = 4 + this.rnd() * 8; g.speaker = Math.floor(this.rnd() * on.length) }
+    const on = g.who.filter(p => p.on && p !== this.speaker); for (const p of g.who) p.says = false; if (on.length < 2) { for (const p of on) this.glance(p, { x: 1e9, y: 0 } as Eye, dt, t); return } if ((g.until -= dt) < 0) { g.until = 4 + this.rnd() * 8; g.speaker = Math.floor(this.rnd() * on.length) }
     const s = on[g.speaker % on.length], k = 1 - Math.exp(-dt * 3.5); s.says = true
     on.forEach((p, i) => { const b = p.body, up = g.view && Math.sin(t * 0.17 + (i === 0 ? 0 : b.seed * 1.2)) > 0.25, q = p === s ? on[(g.speaker + 1 + Math.floor(t * 0.25)) % on.length] : s, T: [number, number, number] = up ? g.view! : [q.body.x, q.body.y, q.body.h + 1.6 * q.body.scale], a = q === p && !up ? 0 : wrap(Math.atan2(T[0] - b.x, T[1] - b.y) - b.yaw)
       if (!b.sit) b.gesture = p === s && p.own !== 'photo' ? 'talk' : p.own === 'talk' ? 'none' : p.own; b.lookYaw += (clamp(a, -1.15, 1.15) - b.lookYaw) * k; b.lookPitch += (clamp(Math.atan2(T[2] - b.h - 1.6 * b.scale - (b.sit ? -0.4 : 0), Math.hypot(T[0] - b.x, T[1] - b.y)), -0.35, 0.6) + (p !== s ? 0.05 * Math.max(0, Math.sin(t * 2.1 + b.seed * 30)) * Math.sin(t * 6) : 0) - b.lookPitch) * k })
@@ -219,20 +264,32 @@ export class Crowd {
   /** Moves everyone and hands the visible ones to the renderer. `shot` is what a story camera is looking at. */
   update(dt: number, t: number, hour: number, eye: Eye, cam: THREE.PerspectiveCamera, shot: number[] | null, coarse: boolean, sunny: boolean) {
     const step = clamp(dt, 0.001, 0.06), dens = busy(hour) * this.amount * (coarse ? 0.62 : 1), want = this.strollActs >> this.act & 1 ? Math.round(this.walkers.length * dens) : 0; cam.updateMatrixWorld(); this.frustum.setFromProjectionMatrix(this.pv.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)); const C = cam.position
+    const speaker = this.speaker
     let made = 0
     this.walkers.forEach((p, i) => {
-      if (p.lead) return; const d = Math.hypot(p.body.x - eye.x, p.body.y - eye.y), use = i < want
+      if (p.lead || p === speaker || p === speaker?.lead) return; const d = Math.hypot(p.body.x - eye.x, p.body.y - eye.y), use = i < want
       if (p.on && (d > 118 || (!use && !this.seen(p.body.x, p.body.y, C)))) { p.on = false; p.fade = 0 } else if (p.on && !use) { p.fade -= dt * 0.9; if (p.fade <= 0) p.on = false } else if (!p.on && use && made < (this.fresh ? 999 : 3)) { made++; this.spawn(p, eye, C) }
     })
     for (const p of this.people) if (p.lead) { const L = p.lead; if (L.on && !p.on) { const b = p.body, l = L.body; [b.x, b.y] = this.resolve(l.x + Math.cos(l.yaw) * 0.6 * p.slot, l.y - Math.sin(l.yaw) * 0.6 * p.slot); b.h = this.city.ground(b.x, b.y); b.yaw = l.yaw; b.speed = l.speed; p.vx = L.vx; p.vy = L.vy; p.on = true; p.fade = L.fade } if (!L.on) p.on = false; else if (p.fade > L.fade) p.fade = L.fade }
     this.hits.length = 0; let talk = 0, at = 0; this.on = 0; for (const p of this.people) if (p.on && p.row !== 0) { this.others[this.on] = p; this.ox[this.on] = p.body.x; this.oy[this.on++] = p.body.y }
     for (const p of this.people) {
       if (p.row === 0) continue; const b = p.body, d = Math.hypot(b.x - eye.x, b.y - eye.y), still = !!p.ring || !!p.path || !p.edge && !p.lead, there = p.rank < dens * 1.02 && (p.acts === undefined || (p.acts >> this.act & 1) === 1)
-      if (still) { const here = there; if (here !== p.on && here) { p.on = true; if (d > 60 || this.fresh) p.fade = 1 } if (!here) { p.fade -= dt * 0.9; if (p.fade <= 0) p.on = false } if (p.on && d < 3) this.hits.push([b.x, b.y, 0.24]); if (p.on && p.ring && d < 26) talk += 1 / (1 + d * d * 0.02) }
+      if (still) { const here = there || p === speaker || p === speaker?.lead; if (here !== p.on && here) { p.on = true; if (d > 60 || this.fresh) p.fade = 1 } if (!here) { p.fade -= dt * 0.9; if (p.fade <= 0) p.on = false } if (p.on && d < 3) this.hits.push([b.x, b.y, 0.24]); if (p.on && p.ring && d < 26) talk += 1 / (1 + d * d * 0.02) }
       if (!p.on) continue; if (p.fade < 1 && (still ? there : p.lead ? p.lead.fade > p.fade : this.walkers.indexOf(p) < want)) p.fade = Math.min(1, p.fade + dt * 1.1)
+      if (speaker && (p === speaker || p.lead === speaker || p === speaker.lead)) {
+        p.vx = p.vy = b.speed = b.turn = 0
+        if (p !== speaker) this.glance(p, eye, dt, t)
+        continue
+      }
+      if (p.resumeYaw !== undefined) {
+        const diff = wrap(p.resumeYaw - b.yaw)
+        b.yaw += diff * (1 - Math.exp(-dt * 5))
+        if (Math.abs(diff) < 0.01) { b.yaw = p.resumeYaw; p.resumeYaw = undefined }
+      }
       if (p.sing) { b.lookYaw = 0.10 * Math.sin(t * 0.5 + b.seed * 9); b.lookPitch = 0.05 + 0.05 * Math.sin(t * 1.35 + b.seed * 2); b.turn = 0.022 * Math.sin(t * 1.35 + b.seed) } else if (!still || p.path) { while (at < this.on && this.others[at].row < p.row) at++; this.stroll(p, step, eye, t, this.others[at] === p && at < this.on ? at : -1) } else if (!p.ring && d < 70) { if (b.gesture !== 'photo') this.glance(p, eye, dt, t) }
     }
     for (const g of this.rings) if (g.who.length && near2(g.who[0].body.x, g.who[0].body.y, eye.x, eye.y) < 6400) this.converse(g, dt, t)
+    if (speaker) this.facePlayer(speaker, eye, dt, t)
     this.chatter += (clamp(talk * 0.16) - this.chatter) * (1 - Math.exp(-dt * 1.5)); this.fresh = false
 
     // ---- you
@@ -241,6 +298,12 @@ export class Crowd {
     const F = this.folk, zoom = cam.fov / 62, ground = (x: number, y: number) => this.city.ground(x, y); F.begin()
     // step out of the picture: anyone the lens would touch, and in a story anyone standing between it and what it shows
     const away = (b: Body) => {
+      if (speaker) {
+        if (b === speaker.body) return false
+        const x = speaker.body.x - C.x, y = speaker.body.y + C.z
+        const u = clamp(((b.x - C.x) * x + (b.y + C.z) * y) / (x * x + y * y || 1))
+        return near2(b.x, b.y, C.x + u * x, -C.z + u * y) < 0.5 ** 2
+      }
       const hx = b.x - C.x, hy = b.y + C.z, top = b.h + 1.8 * b.scale, dz = C.y > top ? C.y - top : C.y < b.h ? b.h - C.y : 0, d = Math.hypot(hx, hy, dz); if (d < 0.72) return true; if (!shot) return false
       const sx = shot[0] - C.x, sy = shot[1] + C.z, L = Math.hypot(sx, sy) || 1, a = (hx * sx + hy * sy) / L, o = Math.abs(hx * sy - hy * sx) / L; return d < 5.5 || (a > 0 && a < L * 0.96 && a < 11 && o < 1.1)
     }
@@ -249,12 +312,13 @@ export class Crowd {
       const b = p.body; if (p.row === 0 ? false : !p.on) continue
       if (b.gesture !== p.shown) { b.was = p.shown ?? b.gesture; b.mix = p.shown ? 0 : 1; p.shown = b.gesture } b.mix = Math.min(1, b.mix + slow * 1.5)
       // singing in long vowels, talking in syllables with a pause for breath
-      const say = p.sing ? 0.45 + 0.35 * Math.sin(t * 2.7) * Math.sin(t * 0.9 + 1) : p.says ? Math.max(0, Math.sin(t * 13 + b.seed * 40) * 0.5 + Math.sin(t * 8.3 + b.seed * 9) * 0.45) * smooth(-0.55, -0.25, Math.sin(t * 1.1 + b.seed * 30)) : 0; b.mouth += (say - b.mouth) * (1 - Math.exp(-slow * 22))
+      const say = p === speaker && this.lips !== undefined ? this.lips
+        : p.sing && p !== speaker ? 0.45 + 0.35 * Math.sin(t * 2.7) * Math.sin(t * 0.9 + 1) : p.says ? Math.max(0, Math.sin(t * 13 + b.seed * 40) * 0.5 + Math.sin(t * 8.3 + b.seed * 9) * 0.45) * smooth(-0.55, -0.25, Math.sin(t * 1.1 + b.seed * 30)) : 0; b.mouth += (say - b.mouth) * (1 - Math.exp(-slow * 22))
       const d = Math.hypot(b.x - C.x, b.y + C.z, b.h + 1 - C.y), cast = sunny && (coarse ? near2(b.x, b.y, eye.x, eye.y) < 400 : near2(b.x, b.y, eye.x, eye.y) < 900 || d < 30); this.ball.center.set(b.x, b.h + 0.9, -b.y); p.veil = clamp(p.veil + (away(b) ? -1 : 1) * (dt > 0.5 ? 9 : dt) * 4.5); const f = (p.row === 0 ? 1 : p.fade) * p.veil; let show = this.frustum.intersectsSphere(this.ball) && d < 190 && f > 0.02 && !(p.row === 0 && eye.first && !shot) && !(p.front && (C.x - b.x) * p.front[0] - (C.z + b.y) * p.front[1] < 0.3)
       // behind a house: looked for past both shoulders as well, so nobody pops out from a corner
       if (show && d > 9 && p.row) { const s = 0.8 / Math.max(1, d), sx = (b.y + C.z) * s, sy = -(b.x - C.x) * s, c = [C.x, -C.z, C.y], z = b.h + 1.6; if (this.clear(c, [b.x, b.y, z]) || this.clear(c, [b.x + sx, b.y + sy, z]) || this.clear(c, [b.x - sx, b.y - sy, z])) p.hid = 0; else p.hid++; if (p.hid > 4) show = false } else p.hid = 0
       if (!show && !(cast && f > 0.5) && !(p.row === 0 && eye.first)) continue
-      const far = d * zoom * (coarse ? 1.7 : 1); if (show && p.row && far < 21) D.push(far); F.add(p.row, b, t, show ? (far < this.fine || p.row === 0 && far < 5 ? 0 : far < this.middle || p.row === 0 ? 1 : far < 19 ? 2 : 3) : -1, f, cast && (f > 0.5 || p.row === 0) ? (d < 13 && !coarse || p.row === 0 ? 2 : 3) : 0, d < 24 ? ground : null)
+      const far = d * zoom * (coarse ? 1.7 : 1); if (show && p.row && far < 21) D.push(far); F.add(p.row, b, t, show ? (p === speaker || far < this.fine || p.row === 0 && far < 5 ? 0 : far < this.middle || p.row === 0 ? 1 : far < 19 ? 2 : 3) : -1, f, cast && (f > 0.5 || p.row === 0) ? (d < 13 && !coarse || p.row === 0 ? 2 : 3) : 0, d < 24 ? ground : null)
     }
     D.sort((a, b) => a - b); const calm = 1 - Math.exp(-dt * 2); this.fine += (clamp(D[3] ?? 3.2, 1.6, 3.2) - this.fine) * calm; this.middle += (clamp(D[7] ?? 7.5, 4, 7.5) - this.middle) * calm
   }

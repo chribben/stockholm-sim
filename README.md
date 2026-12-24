@@ -36,14 +36,25 @@ Every push to `main` builds the game and publishes it on GitHub Pages (`.github/
 | See yourself, or look through your own eyes | V | Switch view |
 | Move the camera closer or further away | Scroll | |
 | Open a story | E | Tap the yellow button |
+| Talk to someone | Face them and press F | Tap Talk above their head |
+| Choose a reply | 1, 2 or 3, or click | Tap a reply |
+| Replay a spoken line | R | Hear again |
 | Travel in time, there and back | Hold T | Hold the outlined button |
 | Next or previous page | Arrow keys | Next and Back |
 | Map | M | Map |
-| Close | Esc | Keep walking, Close map |
+| Close | Esc | Goodbye, Keep walking, Close map |
 
 The slider at the bottom right changes the time of day, and with it how many people are out. Settings has season, walking speed, look speed, picture quality and the number of people. Visited places and settings are saved in the browser.
 
 Phones and tablets get a lighter town: fewer people out, simpler windows and shadows, no contact shadows, and at most 60 pictures a second. The sharpness follows what the phone can keep up with, and a phone that cannot hold 60 gets an even 30. High in Settings gives the full effects on a phone too.
+
+## Talking to people
+
+Walk up to someone and look their way. A single Talk bubble shows who will answer. Walkers and their companions pause until you say goodbye. Try the stallholders at Christmas, the walking guide on Stortorget or someone sitting on a bench. In the present day you can also ask for a Stockholm riddle. After you guess, choose “Guide me” to follow the compass to the answer. Visiting its story or jumping somewhere on the map returns you to the usual route.
+
+People speak Swedish with English subtitles. Select a reply to interrupt the current line, or choose Hear again to replay it. Sound off keeps the text and choices available. In the past, people react to the curfew in 1520 and the stages of the castle fire in 1697. The dialogue is fictional and uses modern Swedish in every era.
+
+The conversations in `src/content/conversations.ts` reference short MP3s under `public/voices/sv`. The two voice sets are shared across the crowd. Only the current line loads, with no speech service needed during play. Use `npm test` to check dialogue, recordings, targeting and crowd behaviour.
 
 ## The places
 
@@ -75,7 +86,7 @@ The number of white stones on Schantzska huset is approximate.
 
 ## How it is built
 
-- Three.js draws everything. There are no image or sound files: surfaces, sky, people, wind, water, gulls, voices, bells, fire and carols are generated in code. The carols (Stilla natt, O Tannenbaum, Deck the Halls and Jingle Bells) are old enough to be free to use.
+- Three.js draws everything. Surfaces, sky, people, wind, water, gulls, crowd murmur, bells, fire and carols are generated in code. The Swedish dialogue was generated with Sound, edited and levelled in advance. The carols (Stilla natt, O Tannenbaum, Deck the Halls and Jingle Bells) are old enough to be free to use.
 - `scripts/fetch-osm.mjs` and `scripts/fetch-elevation.mjs` download the source data (`npm run fetch`).
 - `scripts/build-city.mjs` turns it into `public/data/city.json` and `public/data/fields.bin` (`npm run city`, about 10 seconds).
 - `src/world` builds the town, `src/render` does light and sky, `src/player` handles walking and the camera, `src/people` makes everyone else (`head.ts` shapes faces, `body.ts` sculpts bodies and clothes, `pose.ts` moves them, `crowd.ts` decides where they go, `folk.ts` draws them, `pigeons.ts` does the birds), `src/core/guide.ts` finds the way to the next stop, `src/core/season.ts` picks the season, `src/core/device.ts` spots phones, `src/core/pace.ts` keeps an even rhythm, and `src/main.ts` ties it together.

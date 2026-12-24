@@ -55,6 +55,15 @@ export class Player {
   /** Mouse capture is a progressive enhancement; dragging always works. */
   async lock() { try { await (this.el.requestPointerLock() as unknown as Promise<void> | undefined) } catch { /* dragging to look still works */ } }
   unlock() { if (this.locked) document.exitPointerLock() }
+  /** Let go of the walking controls when a conversation interrupts a step. */
+  stop() {
+    this.keys.clear()
+    this.joy = this.drag = null
+    this.stick = { x: 0, y: 0, run: false }
+    this.vx = this.vy = this.speed = this.lean = this.turning = 0
+    this.tYaw = this.yaw
+    this.tPitch = this.pitch
+  }
   /** Switches between seeing yourself and seeing through your own eyes. */
   look(v: View) { if (this.view === v) return; this.view = v; if (v === 'third') this.zoom = Math.max(this.zoom, 1.7); this.onView(v) }
   private turn(dx: number, dy: number) { this.still = 0; this.tYaw += dx * this.sensitivity; this.tPitch = clamp(this.tPitch - dy * this.sensitivity, -1.25, 1.35) }

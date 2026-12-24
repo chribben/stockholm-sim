@@ -16,7 +16,7 @@
     <div class="title-in">
       <p class="sign" lang="sv">Stockholm</p>
       <h1 lang="sv">Gamla stan</h1>
-      <p class="lead">Walk through Stockholm’s old town at Christmas and open the stories behind ten of its places, or cross over to 1520 and 1697.</p>
+      <p class="lead">Walk through Stockholm’s old town at Christmas. Meet the locals, discover ten historic places and travel back to 1520 and 1697.</p>
       <button id="start" class="go" disabled><span id="startText">Opening the map</span><i id="bar"></i></button>
     </div>
     <p class="credit">Streets and buildings from <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>, © OpenStreetMap contributors. Façade details are an artistic interpretation.</p>
@@ -42,10 +42,24 @@
     <div id="then"><b id="thenYear"></b><span id="thenDate"></span></div>
     <button id="shift" hidden><span class="how"></span><span></span></button>
     <button id="look" hidden><kbd>E</kbd><span></span></button>
+    <button id="talk" hidden aria-keyshortcuts="F"><kbd>F</kbd>Talk</button>
     <p id="hint" role="status"></p>
   </div>
 
   <div id="year" aria-hidden="true"></div>
+
+  <section id="conversation" role="dialog" aria-modal="true" aria-labelledby="speaker" hidden>
+    <div class="exchange">
+      <p id="occupation"></p>
+      <h2 id="speaker" tabindex="-1"></h2>
+      <p id="speech" aria-live="polite" aria-atomic="true"></p>
+      <div id="replies"></div>
+      <div class="conversation-actions">
+        <button id="goodbye"><kbd>Esc</kbd>Goodbye</button>
+        <button id="replay" aria-keyshortcuts="R"><kbd>R</kbd>Hear again</button>
+      </div>
+    </div>
+  </section>
 
   <section id="story" role="dialog" aria-labelledby="sName" hidden>
     <p class="sign" id="sLine" lang="sv"></p>

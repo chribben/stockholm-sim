@@ -7,24 +7,27 @@ import '@fontsource/barlow-semi-condensed/latin-600.css'
 import './ui/style.css'
 import * as THREE from 'three'
 import { Ambience } from './audio/ambience'
+import { conversation, voiceFor } from './content/conversations'
 import { GATES, type Gate, type PastBeat } from './content/moments'
 import { SITES, type Beat, type Site } from './content/sites'
 import { clamp, lerp, loadCity, smooth } from './core/data'
 import { HAND } from './core/device'
 import { Guide } from './core/guide'
 import { SEASON, XMAS } from './core/season'
-import { Crowd } from './people/crowd'
+import { Crowd, type Person } from './people/crowd'
+import { faceHeight, findSpeaker } from './people/interaction'
 import { Pigeons } from './people/pigeons'
 import { Player, type View } from './player/player'
 import { Atmosphere } from './render/atmosphere'
 import { CASTS } from './time/cast'
 import type { Era, Moment } from './time/era'
 import { HOLD, Shift } from './time/shift'
+import { ConversationPanel } from './ui/conversation'
 import { TownMap } from './ui/map'
 import { World } from './world/world'
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
-type Mode = 'loading' | 'title' | 'walk' | 'story' | 'map'
+type Mode = 'loading' | 'title' | 'walk' | 'story' | 'map' | 'talk'
 let mode: Mode = 'loading'
 const setMode = (m: Mode) => { mode = m; document.body.dataset.mode = m }
 const store = { get<T>(k: string, d: T): T { try { return JSON.parse(localStorage.getItem('gamlastan.' + k) ?? '') as T } catch { return d } }, set(k: string, v: unknown) { try { localStorage.setItem('gamlastan.' + k, JSON.stringify(v)) } catch { /* private browsing */ } } }
@@ -34,7 +37,7 @@ const startBtn = $<HTMLButtonElement>('start'), startText = $('startText'), bar 
 const progress = async (label: string, f: number) => { startText.textContent = label; bar.style.transform = `scaleX(${f})`; await new Promise(r => setTimeout(r, 24)) }
 const fail = (msg: string) => { startText.textContent = msg; bar.style.transform = 'none' }
 
-if (!XMAS) { const t = 'Walk through Stockholm’s old town and open the stories behind nine of its places, or cross over to 1520 and 1697.'; document.querySelector('.lead')!.textContent = t }
+if (!XMAS) { const t = 'Walk through Stockholm’s old town. Meet the locals, discover nine historic places and travel back to 1520 and 1697.'; document.querySelector('.lead')!.textContent = t }
 
 async function boot() {
   const canvas = $<HTMLCanvasElement>('view'); let world: World
@@ -65,8 +68,8 @@ async function boot() {
   const pose = { p: new THREE.Vector3(), q: new THREE.Quaternion(), fov: 62 }, from = { p: new THREE.Vector3(), q: new THREE.Quaternion(), fov: 62 }; let glide = 1, glideT = 2, drift = 0
   const baseFov = () => innerWidth < innerHeight ? 74 : 62
   /** Frames a detail in the part of the picture that the text leaves free. */
-  const frame = (b: Beat) => {
-    const portrait = innerWidth / innerHeight < 1 || innerWidth <= 760, fov = (b.fov ?? 54) * (portrait ? 1.25 : 1), P = new THREE.Vector3(b.cam[0], b.cam[2], -b.cam[1]), T = new THREE.Vector3(b.at[0], b.at[2], -b.at[1])
+  const frame = (b: Pick<Beat, 'cam' | 'at' | 'fov'>, portrait = innerWidth / innerHeight < 1 || innerWidth <= 760) => {
+    const fov = (b.fov ?? 54) * (portrait ? 1.25 : 1), P = new THREE.Vector3(b.cam[0], b.cam[2], -b.cam[1]), T = new THREE.Vector3(b.at[0], b.at[2], -b.at[1])
     const q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(P, T, new THREE.Vector3(0, 1, 0))), half = Math.tan(fov * Math.PI / 360)
     q.multiply(portrait ? new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.atan(half * 0.42)) : new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.atan(half * innerWidth / innerHeight * 0.36)))
     return { p: P, q, fov }
@@ -76,6 +79,18 @@ async function boot() {
     const a = [cam.position.x, -cam.position.z, cam.position.y], b = [t.p.x, -t.p.z, t.p.y], d = cam.position.distanceTo(t.p); drift = 0
     if (still || inDark || d > 46 || !guide.clear(a, b)) { cut(() => { Object.assign(from, { p: t.p.clone(), q: t.q.clone(), fov: t.fov }); pose.p.copy(t.p); pose.q.copy(t.q); pose.fov = t.fov; glide = 1; world.post.settle(); inDark?.(); inDark = null }); return false }
     from.p.copy(cam.position); from.q.copy(cam.quaternion); from.fov = cam.fov; pose.p.copy(t.p); pose.q.copy(t.q); pose.fov = t.fov; glide = 0; glideT = clamp(d / 7, 1.5, 3.4); return true
+  }
+
+  const resumeWalk = (quick: boolean, lock: boolean) => {
+    returning = true
+    player.update(0)
+    const target = { p: cam.position.clone(), q: cam.quaternion.clone(), fov: baseFov() }
+    cam.position.copy(shown.p); cam.quaternion.copy(shown.q); cam.fov = shown.fov
+    if (!flyTo(target)) returning = false
+    else if (quick) glideT = 0.6
+    player.enabled = true
+    canvas.focus({ preventScroll: true })
+    if (lock) void player.lock()
   }
 
   // ---- stories
@@ -92,21 +107,29 @@ async function boot() {
     if (world.past) world.past.hold = true; if (s.id === 'storkyrkan' || s.id === 'tyska') sound.bell(0.09, s.id === 'tyska' ? 233 : 175, 0.6)
   }
   const closeStory = () => {
-    if (!site) return; const all = seen.size === SITES.length, past = world.past; if (past) { past.hold = false; been.add(world.era as Moment); store.set('been', [...been]) } else { seen.add(site.id); store.set('seen', [...seen]) } site = null; inDark = null; story.hidden = true; setMode('walk'); retarget(); marks()
-    returning = true; player.update(0); const t = { p: cam.position.clone(), q: cam.quaternion.clone(), fov: baseFov() }; cam.position.copy(shown.p); cam.quaternion.copy(shown.q); cam.fov = shown.fov; if (!flyTo(t)) returning = false; player.enabled = true; canvas.focus({ preventScroll: true })
-    if (!touch) void player.lock(); if (past) say(world.era === '1520' && past.act ? 'The square stays as it was on 8 November. Hold T to go back to today.' : touch ? 'Hold the button to go back to today' : 'Look around as long as you like. Hold T to go back to today.', 9); else if (!all && seen.size === SITES.length) say('That was the last story. The town is yours, so try it by night.', 9)
+    if (!site) return
+    if (site === suggested) suggested = undefined
+    const all = seen.size === SITES.length, past = world.past; if (past) { past.hold = false; been.add(world.era as Moment); store.set('been', [...been]) } else { seen.add(site.id); store.set('seen', [...seen]) } site = null; inDark = null; story.hidden = true; setMode('walk'); retarget(); marks()
+    resumeWalk(false, !touch)
+    if (past) say(world.era === '1520' && past.act ? 'The square stays as it was on 8 November. Hold T to go back to today.' : touch ? 'Hold the button to go back to today' : 'Look around as long as you like. Hold T to go back to today.', 9); else if (!all && seen.size === SITES.length) say('That was the last story. The town is yours, so try it by night.', 9)
   }
   let returning = false; const shown = { p: new THREE.Vector3(), q: new THREE.Quaternion(), fov: 62 }
   const step = (d: number) => { if (!site) return; const n = beat + d; if (n >= site.beats.length) closeStory(); else if (n >= 0) showBeat(n) }
   $('sNext').onclick = () => step(1); $('sBack').onclick = () => step(-1); $('sClose').onclick = closeStory
 
   // ---- the next stop
-  let next: Site = SITES[0]
-  const retarget = () => { const left = SITES.filter(s => !seen.has(s.id)); next = left.length ? left[0] : SITES.reduce((a, s) => Math.hypot(s.pos[0] - player.x, s.pos[1] - player.y) > Math.hypot(a.pos[0] - player.x, a.pos[1] - player.y) ? s : a); guide.target(...next.pos); $('nextName').textContent = next.name; tick = 0 }
+  let suggested: Site | undefined
+  const retarget = () => {
+    const distance = (s: Site) => Math.hypot(s.pos[0] - player.x, s.pos[1] - player.y)
+    const next = suggested ?? SITES.find(s => !seen.has(s.id)) ?? SITES.reduce((a, s) => distance(s) > distance(a) ? s : a)
+    guide.target(...next.pos)
+    $('nextName').textContent = next.name
+    tick = 0
+  }
 
   // ---- map
   const map = $('map'), stops = $('stops'), pins = $('mapPins')
-  const travel = (s: { pos: [number, number]; yaw: number }) => { closeMap(false); cut(() => { player.place(s.pos[0], s.pos[1], s.yaw * Math.PI / 180, 0.06); crowd.reset(); player.enabled = true; retarget(); world.post.settle() }) }
+  const travel = (s: { pos: [number, number]; yaw: number }) => { closeMap(false); suggested = undefined; cut(() => { player.place(s.pos[0], s.pos[1], s.yaw * Math.PI / 180, 0.06); crowd.reset(); player.enabled = true; retarget(); world.post.settle() }) }
   const heading = (t: string) => { const h = document.createElement('li'); h.className = 'head'; h.innerHTML = '<h3></h3>'; h.firstElementChild!.textContent = t; stops.append(h) }, rows: HTMLElement[] = [], gatePins: HTMLElement[] = [], gateMarks: HTMLElement[] = []
   heading('Into the past')
   for (const g of GATES) {
@@ -175,19 +198,87 @@ async function boot() {
   for (let i = 0; i < 4; i++) yearBox.append(document.createElement('span')); let yearWas = 0
   const showYear = () => { const s = shift.now; if (!s) return; const k = clamp((s.p - 0.04) / 0.88), e = k * k * (3 - 2 * k), y = Math.round(lerp(yearOf(s.from), yearOf(s.to), e)); yearBox.classList.add('on'); shiftBtn.style.setProperty('--p', String(clamp(s.p / 0.5))); if (y !== yearWas) { yearWas = y; [...String(y)].forEach((d, i) => { const q = yearBox.children[i]; if (q.textContent !== d) q.textContent = d }) } }
 
+  // ---- conversations
+  const talk = $<HTMLButtonElement>('talk'), marker = new THREE.Vector3()
+  const met = new WeakSet<Person>()
+  let candidate: Person | null = null, speaker: Person | null = null, relock = false
+  const inSight = (a: number[], b: number[]) => guide.clear(a, b)
+  const updateTalk = () => {
+    candidate = mode === 'walk' && !returning && !shift.now && !onDark && player.enabled && crowd.amount && $('settings').hidden
+      ? findSpeaker(crowd.people, player, cam, inSight, world.past ? undefined : world.plan?.stalls, world.past?.act ?? 0, candidate) : null
+    if (talk.hidden !== !candidate) talk.hidden = !candidate
+    if (!candidate) return
+    const b = candidate.body
+    marker.set(b.x, faceHeight(b) + 0.25 * b.scale, -b.y).project(cam)
+    const x = clamp((marker.x + 1) * innerWidth / 2, 55, innerWidth - 55)
+    const y = clamp((1 - marker.y) * innerHeight / 2 - 12, 57, innerHeight - 60)
+    talk.style.transform = `translate(${x}px, ${y}px) translate(-50%, -100%)`
+  }
+  const faceSpeaker = (p: Person) => {
+    const b = p.body, dx = player.x - b.x, dy = player.y - b.y, d = Math.hypot(dx, dy)
+    const portrait = innerWidth <= innerHeight, z = faceHeight(b)
+    // Keep the lens on the line between you. Back up for a close encounter only if there's room.
+    let reach = clamp(d, 1.25, 1.75)
+    if (reach > d && !player.free(b.x + dx * reach / d, b.y + dy * reach / d)) reach = d
+    const x = b.x + dx * reach / d, y = b.y + dy * reach / d
+    const high = z + clamp(player.h + 1.65 - z, -0.15, 0.25)
+    const fov = Math.min(82, Math.atan(0.65 / reach) * 360 / Math.PI)
+    if (flyTo(frame({ cam: [x, y, high], at: [b.x, b.y, z - (portrait ? 0.08 : 0.18)], fov }, portrait))) glideT = 0.68
+  }
+  const panel = new ConversationPanel(SITES, line => {
+    if (!speaker) return
+    const { voice, rate } = voiceFor(speaker)
+    const level = sound.muted ? undefined : sound.speech?.play(line.clips, voice, rate)
+    crowd.speak(line.text, level)
+  }, destination => {
+    if (!speaker) return
+    sound.speech?.stop()
+    speaker = null
+    crowd.endTalk()
+    if (world.past) world.past.hold = false
+    panel.element.hidden = true
+    setMode('walk')
+    if (destination) {
+      suggested = destination
+      retarget()
+      say('Follow the compass to ' + destination.name + '.', 6)
+    }
+    resumeWalk(true, relock)
+  })
+  const startTalk = () => {
+    updateTalk()
+    if (!candidate) return
+    speaker = candidate
+    setMode('talk')
+    relock = player.locked
+    player.enabled = false
+    player.stop()
+    player.unlock()
+    if (world.past) world.past.hold = true
+    crowd.startTalk(speaker)
+    faceSpeaker(speaker)
+    panel.open(conversation(speaker, world.era, world.past?.act ?? 0, XMAS, world.atmos.hour, met.has(speaker)), !sound.muted)
+    met.add(speaker)
+    hint.classList.remove('on'); hintT = 0
+  }
+  talk.onclick = startTalk
+
   // ---- hints
-  const hint = $('hint'); let hintT = 0; const say = (t: string, s: number) => { hint.textContent = t; hint.classList.add('on'); hintT = s }
+  const hint = $('hint'); let hintT = 0; const say = (t: string, s: number) => { hint.textContent = t; hint.classList.add('on'); hintT = s; walked = 0 }
   let near: Site | null = null, tick = 0, street = '', walked = 0; const look = $<HTMLButtonElement>('look')
   look.onclick = () => near && !shift.now && openStory(near); player.onStep = run => { sound.step(run); if (world.era === 'now') world.prints?.step(player.x, player.y, player.heading, Math.floor(player.phase * 2) % 2 === 0) }; crowd.onStep = (d, pan, b, left) => { if (d < 11) sound.passer(d, pan); if (world.era === 'now') world.prints?.step(b.x, b.y, b.yaw, left, b.scale) }; pigeons.onFlight = (d, pan) => sound.wings(d, pan)
   canvas.addEventListener('click', () => { if (mode === 'walk' && !touch && !player.locked) void player.lock() })
   addEventListener('keydown', e => {
     if (e.metaKey || e.ctrlKey || e.altKey) return; const field = (e.target as HTMLElement).closest?.('input,select')
     if (shift.now && e.code !== 'KeyT') return
-    if (mode === 'walk') { if (e.code === 'KeyT') { if (!e.repeat) cross() } else if (e.code === 'KeyE' && near) { e.preventDefault(); openStory(near) } else if (e.code === 'KeyM' && !e.repeat && world.era === 'now') openMap(); else if (e.code === 'KeyV' && !e.repeat) swap() }
+    if (mode === 'talk') panel.key(e)
+    else if (mode === 'walk') {
+      if (e.code === 'KeyF' && !field && !e.repeat) startTalk()
+      else if (e.code === 'KeyT') { if (!e.repeat) cross() } else if (e.code === 'KeyE' && near) { e.preventDefault(); openStory(near) } else if (e.code === 'KeyM' && !e.repeat && world.era === 'now') openMap(); else if (e.code === 'KeyV' && !e.repeat) swap() }
     else if (mode === 'map') { if (e.code === 'Escape' || (e.code === 'KeyM' && !e.repeat)) closeMap() }
     else if (mode === 'story' && !field) { if (e.code === 'Escape') closeStory(); else if (e.code === 'ArrowRight' || (e.code === 'KeyE' && !e.repeat)) step(1); else if (e.code === 'ArrowLeft') step(-1) }
     // keep the focus inside an open panel
-    if (e.code === 'Tab' && (mode === 'story' || mode === 'map')) { const f = [...(mode === 'story' ? story : map).querySelectorAll<HTMLButtonElement>('button:not(:disabled):not([tabindex="-1"])')], i = f.indexOf(document.activeElement as HTMLButtonElement); if (e.shiftKey ? i <= 0 : i === f.length - 1) { e.preventDefault(); f[e.shiftKey ? f.length - 1 : 0].focus() } }
+    if (e.code === 'Tab' && (mode === 'talk' || mode === 'story' || mode === 'map')) { const f = [...(mode === 'talk' ? panel.element : mode === 'story' ? story : map).querySelectorAll<HTMLButtonElement>('button:not(:disabled):not([tabindex="-1"])')], i = f.indexOf(document.activeElement as HTMLButtonElement); if (e.shiftKey ? i <= 0 : i === f.length - 1) { e.preventDefault(); f[e.shiftKey ? f.length - 1 : 0].focus() } }
   })
 
   // ---- floating names, only for places you can actually see
@@ -198,7 +289,7 @@ async function boot() {
     sound.start(); sound.setMuted(sound.muted); setMode('walk'); const first = store.get('started', false); store.set('started', true); void first
     player.place(17, -7, -72 * Math.PI / 180, player.view === 'third' ? 0.02 : 0.10); player.update(0); const t = { p: cam.position.clone(), q: cam.quaternion.clone(), fov: baseFov() }; cam.position.copy(shown.p); cam.quaternion.copy(shown.q); cam.fov = shown.fov; returning = true; if (!flyTo(t)) returning = false; else glideT = 4.2
     player.enabled = true; retarget(); marks(); canvas.focus({ preventScroll: true }); if (!touch) void player.lock()
-    say(touch ? 'Drag on the left to walk and on the right to look around' : `Walk with W A S D and look with the mouse. Hold Shift to run. Press V to ${player.view === 'first' ? 'see yourself walking' : 'see through your own eyes'}.`, 14)
+    say(touch ? 'Drag left to walk, right to look. Tap Talk above someone to chat.' : `Walk with W A S D and look with the mouse. Hold Shift to run. Face someone nearby and press F to talk.`, 14)
   }
   startBtn.onclick = enter
 
@@ -215,12 +306,12 @@ async function boot() {
       else if (free) { player.update(Math.min(dt, 0.05)); if (cam.fov !== baseFov()) { cam.fov = baseFov(); cam.updateProjectionMatrix() } walked += player.speed * dt }
       else if (!(onDark && fadeTo === 1)) {
         glide = Math.min(1, glide + dt / glideT); const e = glide * glide * glide * (glide * (glide * 6 - 15) + 10); cam.position.lerpVectors(from.p, pose.p, e); cam.quaternion.slerpQuaternions(from.q, pose.q, e); cam.fov = lerp(from.fov, pose.fov, e); cam.updateProjectionMatrix()
-        if (glide >= 1) { if (returning) { returning = false; player.enabled = mode === 'walk' } else if (!still) { drift += dt; const k = (1 - Math.exp(-drift * 0.4)) * 0.22; cam.translateX(Math.sin(drift * 0.16) * k); cam.translateY(Math.sin(drift * 0.11) * k * 0.4) } }
+        if (glide >= 1) { if (returning) { returning = false; player.enabled = mode === 'walk' } else if (!still && mode !== 'talk') { drift += dt; const k = (1 - Math.exp(-drift * 0.4)) * 0.22; cam.translateX(Math.sin(drift * 0.16) * k); cam.translateY(Math.sin(drift * 0.11) * k * 0.4) } }
       }
     }
     shown.p.copy(cam.position); shown.q.copy(cam.quaternion); shown.fov = cam.fov
     if (fade !== fadeTo || onDark) { fade += clamp(fadeTo - fade, -dt * 2.6, dt * 4.2); if (fade >= 0.999 && onDark) { const f = onDark; onDark = null; f(); fadeTo = 0 } world.post.fade = fade }
-    const wide = innerWidth > 760 && innerWidth > innerHeight; focusK += ((mode === 'story' && wide ? 1 : 0) - focusK) * (1 - Math.exp(-dt * 3)); world.post.focus = focusK
+    const wide = innerWidth > 760 && innerWidth > innerHeight; focusK += (((mode === 'story' || mode === 'talk') && wide ? 1 : 0) - focusK) * (1 - Math.exp(-dt * 3)); world.post.focus = focusK
     if (mode === 'walk' && (tick -= dt) <= 0) {
       tick = 0.2; const s = guide.street(player.x, player.y); if (s && s !== street) { street = s; const e = $('street'); e.classList.remove('turn'); void e.offsetWidth; e.classList.add('turn'); setTimeout(() => { e.textContent = s }, 190) }
       const b = world.era === 'now' ? guide.building(player.x, player.y) : ''; $('beside').textContent = b ? 'By ' + b : ''; const G0 = gateOf(world.era)
@@ -236,7 +327,8 @@ async function boot() {
     if (world.past) crowd.act = world.past.act; showYear()
     if (tick === 0.2 && world.past && !shift.now) { const g = gateOf(world.era)!; $('thenDate').textContent = world.past.act && g.later || g.date }
     sound.update(dt, { era: world.era, act: world.past?.act ?? 0, fire: world.fire, shore: city.shoreAt(player.x, player.y), ground: city.ground(player.x, player.y), sky: city.skyAt(player.x, player.y), sun: world.atmos.sun.y, high: mode === 'title' ? 0.6 : 0, chatter: mode === 'title' ? 0 : crowd.chatter, hour: world.atmos.hour, ...singing() })
-    crowd.update(dt, T, world.atmos.hour, { x: player.x, y: player.y, h: player.h, yaw: player.yaw, heading: player.heading, pitch: player.pitch, speed: mode === 'walk' ? player.speed : 0, phase: player.phase, lean: player.lean, turning: player.turning, first: mode === 'walk' && player.inside }, cam, mode === 'story' && site ? site.beats[beat].at : null, world.lean, world.sunny)
+    crowd.update(dt, T, world.atmos.hour, { x: player.x, y: player.y, h: player.h, yaw: player.yaw, heading: player.heading, pitch: player.pitch, speed: mode === 'walk' ? player.speed : 0, phase: player.phase, lean: player.lean, turning: player.turning, first: mode === 'talk' || mode === 'walk' && player.inside }, cam, mode === 'story' && site ? site.beats[beat].at : null, world.lean, world.sunny)
+    updateTalk()
     pigeons.update(dt, mode === 'walk' ? player : { x: player.x, y: player.y, yaw: player.yaw, speed: 0 }, crowd.people, world.atmos.hour, cam.position)
     shift.before(dt)
     if (draw) world.frame(dt, T, mode === 'story' && site ? v.set(lerp(site.beats[beat].at[0], cam.position.x, 0.35), site.beats[beat].at[2] * 0.6, lerp(-site.beats[beat].at[1], cam.position.z, 0.35)) : mode === 'walk' ? v.set(player.x, player.h + 1, -player.y) : cam.position)
@@ -247,7 +339,7 @@ async function boot() {
   const singing = () => { const c = world.plan?.choir; if (!c || !crowd.amount || world.era !== 'now') return { choir: 0, pan: 0 }; const dx = c.x - player.x, dy = c.y - player.y, d = Math.hypot(dx, dy); return { choir: mode === 'title' ? 0.5 : (d < 90 ? 1 / (1 + (d / 9) ** 1.7) : 0) * (guide.clear([player.x, player.y, player.h + 1.7], [c.x, c.y, player.h + 2]) ? 1 : 0.45), pan: Math.sin(Math.atan2(dx, dy) - player.yaw) * clamp(d / 6) } }
   const dbg = { shift, cross, enterEra, arrived, GATES, advance, world, player, crowd, pigeons, say, city, guide, sound, SITES, THREE, setHour, openStory, closeStory, showBeat, frame, seen, hold: false, get mode() { return mode } }
   if (import.meta.env.DEV) Object.assign(window, { sim: dbg })
-  marks(); addEventListener('resize', () => { world.resize(); if (mode === 'map') { town.draw(player.x, player.y, player.yaw); town.place([...SITES, ...GATES]) } if (mode === 'story' && site) flyTo(frame(site.beats[beat])) })
+  marks(); addEventListener('resize', () => { world.resize(); if (mode === 'map') { town.draw(player.x, player.y, player.yaw); town.place([...SITES, ...GATES]) } if (mode === 'story' && site) flyTo(frame(site.beats[beat])); if (speaker) faceSpeaker(speaker) })
   // the first picture is drawn before the button works, because the opening flight starts from what it shows
   setMode('title'); advance(1 / 60); world.warm(); startText.textContent = 'Start walking'; startBtn.disabled = false; requestAnimationFrame(loop); startBtn.focus({ preventScroll: true })
 }

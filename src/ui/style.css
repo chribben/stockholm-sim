@@ -127,3 +127,63 @@ body[data-crossing] #hud > :not(#shift), body[data-crossing] #marks { opacity: 0
 }
 @media (max-height: 640px) and (min-aspect-ratio: 1/1) { #story h2 { font-size: 38px; margin: 12px 0 } #sText { font-size: 17px; min-height: 0 } .row { margin-top: 12px } #sClose { margin-top: 6px } #title h1 { font-size: 88px } .credit { margin-top: 16px } .lead { margin-bottom: 16px } }
 @media (prefers-reduced-motion: reduce) { *, *::before { animation-duration: .01s !important; transition-duration: .01s !important } }
+
+/* Only the person you are facing gets a speech bubble. */
+#talk {
+  position: absolute; top: 0; left: 0; min-height: 44px; padding: 8px 16px 8px 11px;
+  display: flex; align-items: center; background: var(--night); color: white; border-radius: 14px;
+  font: 600 18px/1 var(--sign); filter: drop-shadow(0 3px 7px #0007); touch-action: manipulation;
+}
+#talk::after {
+  content: ''; position: absolute; top: 100%; left: calc(50% - 8px);
+  border: 8px solid transparent; border-top: 9px solid var(--night);
+}
+#talk kbd { color: var(--lantern); margin-right: 7px }
+#talk:hover { color: var(--lantern) }
+#hud:has(#settings:not([hidden])) #talk { visibility: hidden }
+body:not([data-mode=walk]) #hud { pointer-events: none }
+body:not([data-mode=walk]) #hud * { pointer-events: none }
+
+/* A conversation keeps the speaker and the streets in view. */
+#conversation {
+  position: fixed; inset: 0; display: flex; align-items: center; padding: 0 clamp(24px, 5vw, 96px);
+  background: linear-gradient(90deg, #061021f5 0%, #061021d9 26%, #06102199 43%, #06102100 66%);
+  animation: swap .35s;
+}
+.exchange { width: min(39vw, 505px); max-height: 100%; overflow: auto; padding: 24px 6px; scrollbar-width: thin }
+#occupation { display: flex; align-items: center; gap: 12px; color: var(--lantern); font: 600 19px/1.2 var(--sign) }
+#occupation::before { content: ''; width: 30px; height: 2px; background: currentColor }
+#speaker { margin: 10px 0 18px; font: 400 clamp(46px, 5vw, 78px)/1 var(--place); letter-spacing: -.01em }
+#speech { font-size: clamp(19px, 1.65vw, 24px); line-height: 1.45; text-wrap: pretty; text-shadow: 0 1px 5px #0007 }
+#speech.swap { animation: swap .25s }
+#replies { display: grid; gap: 9px; margin-top: 26px }
+#replies button, .conversation-actions button { display: flex; align-items: center; min-height: 48px; font-weight: 500; line-height: 1.3 }
+#replies button { background: #d3e2ff18; box-shadow: inset 0 0 0 1px #ffffff42; padding: 11px 15px; border-radius: 9px; transition: background .15s }
+#replies button:is(:hover, :focus-visible) { background: #ffb65c24; box-shadow: inset 0 0 0 1px var(--lantern) }
+#replies kbd { color: var(--lantern); margin-right: 14px }
+#replies .directions { color: var(--lantern); background: #ffb65c14; box-shadow: inset 0 0 0 1px #ffb65c80 }
+.conversation-actions { display: flex; justify-content: space-between; gap: 12px; margin-top: 13px }
+.conversation-actions button { padding: 0; color: var(--mute) }
+.conversation-actions button:hover { color: white }
+@media (pointer: coarse) {
+  #talk { padding: 10px 19px }
+  :is(#talk, #conversation) kbd { display: none }
+}
+@media (max-aspect-ratio: 1/1) {
+  #conversation { padding: 0; align-items: flex-end; background: linear-gradient(0deg, #060f20 0%, #060f20ed 32%, #060f20ab 49%, #060f2000 68%) }
+  .exchange { width: 100%; max-height: 62%; padding: 12px 22px max(10px, env(safe-area-inset-bottom)) }
+  #occupation { font-size: 16px }
+  #speaker { font-size: 42px; margin: 5px 0 10px }
+  #speech { font-size: 18px; line-height: 1.35 }
+  #replies { margin-top: 15px; gap: 7px }
+  #replies button { padding: 9px 13px; min-height: 44px }
+  .conversation-actions { margin-top: 4px }
+}
+@media (max-height: 540px) and (min-aspect-ratio: 1/1) {
+  .exchange { width: 45vw; padding: 12px 6px }
+  #speaker { font-size: 34px; margin: 6px 0 }
+  #occupation, #speech, #conversation button { font-size: 16px; line-height: 1.25 }
+  #replies { margin-top: 12px; gap: 6px }
+  #replies button, .conversation-actions button { min-height: 42px; padding-block: 6px }
+  .conversation-actions { margin-top: 3px }
+}
