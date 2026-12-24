@@ -30,7 +30,13 @@ export class Player {
     for (const s of city.d.shore) this.addSeg(s)
     this.grids.now = { grid: this.grid, circles: this.circles }
     this.h = city.ground(this.x, this.y)
-    addEventListener('keydown', e => { if (!this.enabled || e.metaKey || e.ctrlKey) return; this.keys.add(e.code); if (/^(Arrow|Space)/.test(e.code)) e.preventDefault() })
+    addEventListener('keydown', e => {
+      if (!this.enabled || e.metaKey || e.ctrlKey || e.altKey) return
+      if (e.target instanceof Element && e.target.closest('input, select, summary')) return
+      if (e.code === 'Space' && e.target instanceof HTMLButtonElement) return
+      this.keys.add(e.code)
+      if (/^(Arrow|Space)/.test(e.code)) e.preventDefault()
+    })
     addEventListener('keyup', e => this.keys.delete(e.code)); addEventListener('blur', () => this.keys.clear())
     el.addEventListener('wheel', e => { if (!this.enabled) return; e.preventDefault(); const d = clamp(e.deltaY, -60, 60) * 0.006; if (this.view === 'first') { if (d > 0.05) { this.zoom = 1.7; this.look('third') } } else if (this.zoom + d < 1.5) this.look('first'); else this.zoom = clamp(this.zoom + d, 1.5, 7) }, { passive: false })
     document.addEventListener('mousemove', e => { if (this.locked && this.enabled) this.turn(e.movementX * 0.0021, e.movementY * 0.0021) })

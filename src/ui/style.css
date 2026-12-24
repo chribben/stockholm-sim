@@ -30,58 +30,25 @@ kbd { font: 600 14px/1 var(--sign); display: inline-grid; place-items: center; m
 #start:not(:disabled) #bar { display: none }
 body:not([data-mode=title]):not([data-mode=loading]) #title { opacity: 0; pointer-events: none; visibility: hidden; transition: opacity .9s, visibility 0s .9s }
 
-/* walking */
-#hud { position: fixed; inset: 0; pointer-events: none; opacity: 0; visibility: hidden; transition: opacity .5s, visibility 0s .5s }
-body[data-mode=walk] #hud { opacity: 1; visibility: visible; transition: opacity .8s .2s }
-#hud button, #hud input, #hud select, #settings { pointer-events: auto }
-#where { position: absolute; left: var(--edge); top: var(--edge) }
-#street { transform-origin: 50% 0 }
-#street.turn { animation: turn .5s }
-@keyframes turn { 40% { transform: perspective(500px) rotateX(-82deg) } 41% { transform: perspective(500px) rotateX(82deg) } }
-#beside { margin: 9px 0 0 3px; font: 500 17px/1.2 var(--sign); text-shadow: 0 1px 6px #000c; min-height: 1.2em }
-#next { position: absolute; right: var(--edge); top: var(--edge); display: flex; gap: 13px; align-items: center; background: #0b1220b8; border-radius: 34px; padding: 8px 24px 8px 9px; transition: background .2s }
-#next:hover, #tools button:hover { background: #0b1220 }
-#next svg { width: 48px; height: 48px; flex: none }
-#next circle { fill: var(--enamel); stroke: #fff; stroke-width: 1.6 }
-#next path { fill: var(--lantern) }
-#next b { display: block; font: 600 19px/1.2 var(--sign) }
-#next small { display: block; font-size: 15px; line-height: 1.3; color: var(--mute); font-variant-numeric: tabular-nums }
-#tools { position: absolute; left: var(--edge); bottom: var(--edge); display: flex; gap: 8px }
-#tools button { background: #0b1220b8; border-radius: 8px; padding: 9px 15px; font-size: 16px; display: flex; align-items: center; min-height: 44px; transition: background .2s }
-#settings { position: absolute; z-index: 2; left: var(--edge); bottom: calc(var(--edge) + 56px); background: #0b1220ee; border-radius: 12px; padding: 18px 20px; display: grid; gap: 14px; width: 290px }
-#settings label { display: grid; gap: 6px; font-size: 16px }
-#settings select { background: #ffffff1c; border: 0; border-radius: 7px; padding: 9px 10px } #settings option { color: #111 }
-#clock { position: absolute; right: var(--edge); bottom: var(--edge); width: min(330px, 40vw); text-shadow: 0 1px 6px #000c }
-#clock label { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 8px }
-#clock b { font: 600 26px/1 var(--sign); font-variant-numeric: tabular-nums } #clock span { font-size: 16px }
 input[type=range] { -webkit-appearance: none; appearance: none; width: 100%; height: 28px; background: none; cursor: pointer }
 input[type=range]::-webkit-slider-runnable-track { height: 12px; border-radius: 6px; background: var(--track, #ffffff40); box-shadow: 0 0 0 1.5px #ffffffb0 }
 input[type=range]::-moz-range-track { height: 12px; border-radius: 6px; background: var(--track, #ffffff40); box-shadow: 0 0 0 1.5px #ffffffb0 }
 input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 26px; height: 26px; margin-top: -7px; border-radius: 50%; background: var(--lantern); border: 3px solid #fff; box-shadow: 0 1px 6px #0008 }
 input[type=range]::-moz-range-thumb { width: 20px; height: 20px; border-radius: 50%; background: var(--lantern); border: 3px solid #fff }
-#look { position: absolute; left: 50%; bottom: 17%; transform: translateX(-50%); background: var(--lantern); color: var(--lantern-ink); font-weight: 600; font-size: 19px; border-radius: 9px; padding: 13px 22px 13px 15px; display: flex; align-items: center; white-space: nowrap; box-shadow: 0 4px 22px #0007; animation: rise .35s }
-#look:hover { background: #ffcb8a }
-@keyframes rise { from { opacity: 0; transform: translate(-50%, 12px) } }
-#hint { position: absolute; left: 50%; bottom: calc(17% + 66px); transform: translateX(-50%); text-align: center; text-shadow: 0 1px 7px #000; transition: opacity .6s; opacity: 0; max-width: 44vw; text-wrap: balance } #hint.on { opacity: 1 }
-
-/* travelling in time */
-#shift { position: absolute; left: 50%; bottom: calc(17% - 66px); transform: translateX(-50%); display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 9px 22px 9px 16px; border-radius: 9px; color: #fff; font-weight: 600; font-size: 19px; white-space: nowrap; background: linear-gradient(90deg, #a34a12 calc(var(--p, 0) * 100%), #0b1220d9 calc(var(--p, 0) * 100%)); box-shadow: 0 4px 22px #0007, inset 0 0 0 2px var(--lantern); touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; animation: rise .35s }
-#shift:hover { background: linear-gradient(90deg, #a34a12 calc(var(--p, 0) * 100%), #0b1220 calc(var(--p, 0) * 100%)) }
-#shift .how { display: flex; align-items: center; gap: 7px; color: var(--lantern) } #shift kbd { margin-right: 0 }
-#then { display: none; position: absolute; right: var(--edge); top: var(--edge); text-align: right; text-shadow: 0 1px 8px #000b } #then b { display: block; font: 400 78px/.82 var(--place) } #then span { display: block; margin-top: 12px; font: 600 18px/1.25 var(--sign) }
-body:not([data-era=now]) :is(#next, #clock, #mapBtn) { display: none } body:not([data-era=now]) #then { display: block }
-body:not([data-era=now]) #shift { left: auto; right: var(--edge); bottom: var(--edge); transform: none; animation: none }
-body[data-crossing] #hud > :not(#shift), body[data-crossing] #marks { opacity: 0; transition: opacity .3s; pointer-events: none }
 #year { position: fixed; inset: 0; display: flex; justify-content: center; align-items: center; padding-bottom: 16vh; pointer-events: none; opacity: 0; transition: opacity .7s; font: 400 min(30vw, 46vh)/1 var(--place); color: #fff; text-shadow: 0 0 60px #ffb65c80, 0 2px 24px #0009 } #year.on { opacity: .94; transition: opacity .25s }
 #year span { width: .56em; text-align: center }
 
 /* names floating over the places */
 #marks { position: fixed; inset: 0; overflow: hidden; pointer-events: none; opacity: 0; transition: opacity .5s } body[data-mode=walk] #marks { opacity: 1 }
-#marks div { position: absolute; left: 0; top: 0; transition: opacity .4s; opacity: 0; font: 600 17px/1 var(--sign); text-shadow: 0 1px 6px #000, 0 0 2px #000; white-space: nowrap }
+#marks div { position: absolute; left: 0; top: 0; transform: translate(calc(var(--x) - 9px), calc(var(--y) - 9px)); transition: opacity .4s; opacity: 0; font: 600 17px/1 var(--sign); text-shadow: 0 1px 6px #000, 0 0 2px #000; white-space: nowrap }
 #marks div.on { opacity: 1 }
 #marks div::before { content: ''; display: block; width: 14px; height: 14px; border-radius: 50%; background: var(--lantern); border: 2.500px solid #fff; margin: 0 auto 7px; box-shadow: 0 0 16px var(--lantern) }
 #marks div.seen::before { background: var(--enamel); box-shadow: 0 1px 6px #0008 }
-#marks span { display: block; transform: translateX(-50%); position: absolute; left: 50% }
+/* The dot stays on the building. Only the name shifts at the edge of the screen. */
+#marks span {
+  display: block; position: absolute; left: 50%;
+  transform: translateX(clamp(calc(8px - var(--x)), -50%, calc(100vw - 8px - var(--x) - 100%)));
+}
 
 #marks div.time::before { background: #fff; border-color: var(--lantern); transform: rotate(45deg); border-radius: 3px }
 
@@ -95,10 +62,15 @@ body[data-crossing] #hud > :not(#shift), body[data-crossing] #marks { opacity: 0
 #sBody.swap { animation: swap .5s } @keyframes swap { from { opacity: 0 } }
 .row { display: flex; align-items: center; gap: 12px; margin-top: 22px } .row button { min-height: 48px; padding: 11px 24px; font-weight: 600; border-radius: 8px } #sBack { background: #ffffff22 } #sBack:disabled { opacity: .35; cursor: default } #sBack:hover:not(:disabled) { background: #ffffff38 }
 #sCount { color: var(--mute); margin-left: 6px; font-variant-numeric: tabular-nums }
-#sClose, #mClose { margin-top: 26px; padding: 8px 0; min-height: 44px; display: flex; align-items: center } #sClose:hover, #mClose:hover { color: var(--lantern) }
+#sClose { margin-top: 26px; padding: 8px 0; min-height: 44px; display: flex; align-items: center } #sClose:hover, #mClose:hover { color: var(--lantern) }
 
 /* map */
 #map { position: fixed; inset: 0; display: grid; grid-template-columns: minmax(300px, 390px) 1fr; background: #12356f }
+#mClose {
+  position: absolute; top: max(var(--edge), env(safe-area-inset-top)); right: max(var(--edge), env(safe-area-inset-right)); z-index: 5;
+  width: 44px; height: 44px; text-align: center; font-size: 28px; line-height: 1;
+  background: var(--night); border: 1px solid #ffffff2b; border-radius: 50%; box-shadow: 0 3px 14px #0003;
+}
 #mapSide { background: var(--night); padding: var(--edge); overflow: auto; display: flex; flex-direction: column; align-items: flex-start }
 #mapSide h2 { font: 400 46px/1.05 var(--place); margin-bottom: 10px } #mapSide > p { color: var(--mute); margin-bottom: 18px }
 #stops { list-style: none; padding: 0; width: 100% }
@@ -107,21 +79,13 @@ body[data-crossing] #hud > :not(#shift), body[data-crossing] #marks { opacity: 0
 #stops b { font: 600 19px/1.25 var(--sign) } #stops small { grid-column: 2; font-size: 15px; color: var(--mute) }
 #stops .head { padding: 14px 0 4px } #stops .head:first-child { padding-top: 0 } #stops h3 { font: 600 19px/1.2 var(--sign); color: var(--lantern) } #stops .time i, .pin.time i { background: #fff; border-color: var(--lantern); border-radius: 3px; transform: rotate(45deg) } .pin.time.hot i { transform: rotate(45deg) scale(1.5) }
 #mapBox { position: relative; overflow: hidden } #mapCanvas { position: absolute; inset: 0; width: 100%; height: 100% }
-.pin { position: absolute; transform: translate(-50%, -50%); width: 44px; height: 44px; display: grid; place-items: center } .pin i { box-shadow: 0 1px 6px #0007 } .pin.hot i { transform: scale(1.5) } .pin span { position: absolute; left: 34px; white-space: nowrap; font: 600 16px/1 var(--sign); color: #0b1f4a; background: #fffffff0; padding: 5px 8px; border-radius: 5px; opacity: 0; pointer-events: none } .pin:hover span, .pin.hot span, .pin:focus-visible span { opacity: 1; z-index: 3 } .pin:hover { z-index: 4 }
+.pin { position: absolute; transform: translate(-50%, -50%); width: 44px; height: 44px; display: grid; place-items: center } .pin i { box-shadow: 0 1px 6px #0007 } .pin.hot i { transform: scale(1.5) } .pin span { position: absolute; left: 34px; white-space: nowrap; font: 600 16px/1 var(--sign); color: #0b1f4a; background: #fffffff0; padding: 5px 8px; border-radius: 5px; opacity: 0; pointer-events: none } .pin:hover span, .pin.hot span, .pin:focus-visible span { opacity: 1; z-index: 3 } .pin:is(:hover, .hot, :focus-visible) { z-index: 4 }
 
 @media (max-width: 760px), (max-aspect-ratio: 1/1) {
   .sign { font-size: 19px; padding: 10px 14px 11px }
   #story { width: 100%; top: auto; padding: 18px 20px max(18px, env(safe-area-inset-bottom)); background: linear-gradient(#0b122000, #0b1220e6 15%); padding-top: 60px }
   #story::before { display: none }
-  #story h2 { font-size: 40px; margin: 12px 0 12px } #story h3 { font-size: 20px } #sText { font-size: 17px; min-height: 8em } .row { margin-top: 12px } #sClose { margin-top: 6px } #story kbd, #tools kbd, #look kbd, #mClose kbd { display: none }
-  #next { padding: 6px 16px 6px 7px; gap: 9px; max-width: 58vw } #next svg { width: 38px; height: 38px } #next b { font-size: 16px } #next small { font-size: 14px }
-  /* one row of buttons along the bottom, so the lower left stays free for the walking thumb */
-  #hud { --low: max(var(--edge), env(safe-area-inset-bottom)) }
-  #tools { right: var(--edge); bottom: var(--low); gap: 6px } #tools button { flex: 1 1 auto; justify-content: center; padding: 9px 6px; font-size: 15px; white-space: nowrap }
-  #clock { width: 46vw; bottom: calc(var(--low) + 60px) } #settings { bottom: calc(var(--low) + 56px) }
-  #hud:has(#settings:not([hidden])) :is(#clock, #look, #hint, #shift) { visibility: hidden }
-  #shift { bottom: calc(27% - 64px); font-size: 17px } body:not([data-era=now]) #shift { bottom: calc(var(--low) + 60px) } #then b { font-size: 52px } #then span { font-size: 15px; margin-top: 8px; max-width: 44vw } #shift kbd { display: none }
-  #look { bottom: 27%; padding: 13px 20px } #hint { bottom: 37%; max-width: 84vw; width: 84vw }
+  #story h2 { font-size: 40px; margin: 12px 0 12px } #story h3 { font-size: 20px } #sText { font-size: 17px; min-height: 8em } .row { margin-top: 12px } #sClose { margin-top: 6px } #story kbd { display: none }
   #map { grid-template-columns: 1fr; grid-template-rows: 46% 54% } #mapSide { order: 2; padding: 18px 20px } #mapSide h2 { font-size: 32px } #mapSide > p { margin-bottom: 8px }
   #title { background: linear-gradient(#07112900 20%, #071129d0 72%) }
 }
@@ -140,9 +104,6 @@ body[data-crossing] #hud > :not(#shift), body[data-crossing] #marks { opacity: 0
 }
 #talk kbd { color: var(--lantern); margin-right: 7px }
 #talk:hover { color: var(--lantern) }
-#hud:has(#settings:not([hidden])) #talk { visibility: hidden }
-body:not([data-mode=walk]) #hud { pointer-events: none }
-body:not([data-mode=walk]) #hud * { pointer-events: none }
 
 /* A conversation keeps the speaker and the streets in view. */
 #conversation {

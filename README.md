@@ -33,26 +33,41 @@ Every push to `main` builds the game and publishes it on GitHub Pages (`.github/
 | Walk | W A S D or arrow keys | Drag on the left side |
 | Look | Mouse, or drag | Drag on the right side |
 | Run | Hold Shift | Drag further out |
-| See yourself, or look through your own eyes | V | Switch view |
+| See yourself, or look through your own eyes | V | Tap the camera |
 | Move the camera closer or further away | Scroll | |
-| Open a story | E | Tap the yellow button |
+| Open a story | E | Tap the book |
 | Talk to someone | Face them and press F | Tap Talk above their head |
 | Choose a reply | 1, 2 or 3, or click | Tap a reply |
 | Replay a spoken line | R | Hear again |
-| Travel in time, there and back | Hold T | Hold the outlined button |
+| Travel in time, there and back | Hold T | Hold the hourglass |
 | Next or previous page | Arrow keys | Next and Back |
-| Map | M | Map |
-| Close | Esc | Goodbye, Keep walking, Close map |
+| Map | M | Tap the map or compass |
+| Change the time of day | C, then adjust the slider | Tap the clock, then drag the slider |
+| Hide the interface | H | Tap the four corners icon |
+| Show the interface again | H or click | Tap anywhere |
+| Close | Esc | Goodbye, Keep walking or × |
 
-The slider at the bottom right changes the time of day, and with it how many people are out. Settings has season, walking speed, look speed, picture quality and the number of people. Visited places and settings are saved in the browser.
+The toolbar and clock fade while you walk and return when you stop. Hide the interface for a clear view of the town. You can still walk and look around. On a computer, press Esc to release the mouse and use the toolbar.
+
+The clock changes the time of day and how many people are out. Open Settings for the controls guide, season, walking speed, look speed, picture quality and crowd size. Visited places and settings are saved in the browser.
 
 Phones and tablets get a lighter town: fewer people out, simpler windows and shadows, no contact shadows, and at most 60 pictures a second. The sharpness follows what the phone can keep up with, and a phone that cannot hold 60 gets an even 30. High in Settings gives the full effects on a phone too.
+
+## Life in the streets
+
+In the present day, look for the guide in red on Stortorget between 09:00 and 18:00. Follow the group from the gabled houses to Börshuset and the well. Visitors turn to look and take photos. The group waits if you stop someone to talk.
+
+Watch the pigeons on Stortorget, Järntorget and Slottsbacken. A child may creep up, break into a run, then point as the birds take off. The family stays together if you start a conversation.
+
+Try the clock at different times. Some walkers jog in the morning and early evening. Families and Christmas stallholders are out from 08:00 to 20:00. These hours are part of the simulation. The same streets are quieter late at night.
 
 ## Talking to people
 
 Walk up to someone and look their way. A single Talk bubble shows who will answer. Walkers and their companions pause until you say goodbye. Try the stallholders at Christmas, the walking guide on Stortorget or someone sitting on a bench. In the present day you can also ask for a Stockholm riddle. After you guess, choose “Guide me” to follow the compass to the answer. Visiting its story or jumping somewhere on the map returns you to the usual route.
 
 People speak Swedish with English subtitles. Select a reply to interrupt the current line, or choose Hear again to replay it. Sound off keeps the text and choices available. In the past, people react to the curfew in 1520 and the stages of the castle fire in 1697. The dialogue is fictional and uses modern Swedish in every era.
+
+In the present day, people you have spoken to may wave or nod when you come back during the same visit. Tomten also waves when you first approach him at the Christmas market.
 
 The conversations in `src/content/conversations.ts` reference short MP3s under `public/voices/sv`. The two voice sets are shared across the crowd. Only the current line loads, with no speech service needed during play. Use `npm test` to check dialogue, recordings, targeting and crowd behaviour.
 

@@ -3,7 +3,7 @@
 import { clamp, lerp, smooth } from '../core/data'
 import { ARM, B, REST, SHIN, THIGH, UPPER } from './body'
 
-export type Gesture = 'none' | 'pocket' | 'phone' | 'photo' | 'talk' | 'listen' | 'cross' | 'lap' | 'cup' | 'candle' | 'guard' | 'carry' | 'gasp'
+export type Gesture = 'none' | 'pocket' | 'phone' | 'photo' | 'talk' | 'listen' | 'cross' | 'lap' | 'cup' | 'candle' | 'guard' | 'carry' | 'gasp' | 'wave' | 'point' | 'chat'
 export interface Body {
   x: number; y: number; h: number      // map position and ground height under the feet
   yaw: number; scale: number; head: number
@@ -30,6 +30,9 @@ const pPel = v3(), pChest = v3(), pHead = v3(), pSh = v3(), pEl = v3(), pHip = v
 
 /** swing (forward), out (sideways), twist (inwards), flex (elbow) */
 const G: Record<Gesture, [number, number, number, number][]> = {
+  wave: [[0, 0, 0, 0], [0.50, 1.38, -1.52, 1.53]],
+  point: [[0, 0, 0, 0], [1.50, 0.18, 0.15, 0.22]],
+  chat: [[0, 0, 0, 0], [0.21, 0.15, 0.42, 1.05]],
   none: [], pocket: [[-0.27, 0.17, 0.52, 0.86], [-0.24, 0.18, 0.50, 0.82]], phone: [[0, 0, 0, 0], [0.42, 0.06, 0.42, 1.62]], photo: [[0.98, 0.10, 0.36, 1.05], [0.98, 0.10, 0.36, 1.05]],
   talk: [[0.10, 0.09, 0.62, 0.92], [0.24, 0.13, 0.48, 1.34]], listen: [[0.06, 0.05, 0.92, 0.98], [0.03, 0.04, 0.98, 1.06]], cross: [[0.34, 0.10, 1.12, 1.52], [0.30, 0.08, 1.16, 1.58]],
   lap: [[0.34, 0.10, 0.42, 0.95], [0.34, 0.10, 0.42, 0.95]], cup: [[0.10, 0.06, 0.86, 1.02], [0.52, 0.10, 0.44, 1.40]], candle: [[0.30, 0.10, 0.74, 1.34], [0.40, 0.06, 0.50, 1.36]],
@@ -100,6 +103,9 @@ export function pose(out: Float32Array, o: number, b: Body, t: number, ground: (
       if (g && (g[0] || g[1] || g[3])) {
         const q = tt * (1.9 + b.seed) + d, wave = (ges === 'talk' ? (d > 0 ? 0.55 : 1) : 0) * (0.5 + 0.5 * Math.sin(tt * 0.31 + d)), k = ges === 'cup' && d < 0 ? smooth(0.86, 0.96, Math.sin(tt * 0.27)) : 0
         a = g[0] + s0 * (ges === 'pocket' ? 0.18 : 0.06) + wave * 0.16 * Math.sin(q * 1.3) + k * 0.22; c1 = g[1] + wave * 0.12 * Math.sin(q * 0.9 + 1); e = g[2] - wave * 0.35 * (0.5 + 0.5 * Math.sin(q * 1.1)); f = g[3] + wave * 0.30 * Math.sin(q * 1.7) + k * 0.95
+        if (ges === 'chat') f += 0.34 * Math.sin(tt * 4.2)
+        if (ges === 'wave') f += 0.35 * Math.sin(tt * 9)
+        if (ges === 'point') a += b.lookPitch
       }
       if (blend < 1) { sw += a * k0; ot += c1 * k0; tw += e * k0; fl += f * k0 } else { sw = a; ot = c1; tw = e; fl = f }
     }

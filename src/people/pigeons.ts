@@ -6,7 +6,8 @@ import { XMAS } from '../core/season'
 import { cityMaterial } from '../render/lighting'
 import { surface } from '../world/sculpt'
 
-interface Bird { x: number; y: number; z: number; yaw: number; home: [number, number]; fly: number; t: number; T: number; ax: number; ay: number; bx: number; by: number; top: number; wait: number; go: number; peck: number; seed: number; flap: number; alarm: number }
+export interface GroundBird { x: number; y: number; z: number; fly: number; alarm: number }
+interface Bird extends GroundBird { yaw: number; home: [number, number]; t: number; T: number; ax: number; ay: number; bx: number; by: number; top: number; wait: number; go: number; peck: number; seed: number; flap: number }
 const FLOCKS: [number, number, number, number][] = [XMAS ? [13, -2.5, 14, 5] : [2.5, -4.5, 20, 7], [152, -270, 9, 6], [88, 76, 12, 9]]
 
 const VERT = /* glsl */`
@@ -19,6 +20,7 @@ vec3 bird(vec3 p, out float spin){
   float c=cos(iAt.w), s=sin(iAt.w); return vec3(-c*p.x+s*p.z,p.y,-s*p.x-c*p.z); }
 `
 export class Pigeons {
+  get flock(): readonly GroundBird[] { return this.mesh.visible ? this.birds : [] }
   readonly mesh: THREE.Mesh; readonly shade: THREE.Mesh; private birds: Bird[] = []; private at: THREE.InstancedBufferAttribute; private act: THREE.InstancedBufferAttribute; private seed = 91; onFlight: (d: number, pan: number) => void = () => {}
   constructor(private city: City, private resolve: (x: number, y: number) => [number, number]) {
     const P: number[] = [], N: number[] = [], W: number[] = [], I: number[] = [], e = 0.0006

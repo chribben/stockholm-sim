@@ -11,17 +11,20 @@ import type { Wear } from './body'
 import { type Folk, type Look, ROWS } from './folk'
 import { faceHeight } from './interaction'
 import { type Body, type Gesture, stride } from './pose'
+import type { GroundBird } from './pigeons'
+import { lookAtStop, type Outing, PigeonChase, WalkingTour } from './square'
 
 interface Edge { from: number; to: number; len: number; ux: number; uy: number; l: number; r: number; pop: number; back: Edge }
 export interface Person {
   row: number; body: Body; look: Look; on: boolean; fade: number; rank: number; vx: number; vy: number; sitOn?: Seat
-  edge?: Edge; next?: Edge; pace: number; side: number; lat: number; wait: number; until: number; stuck: number; lead?: Person; slot: number
+  edge?: Edge; next?: Edge; pace: number; side: number; lat: number; wait: number; until: number; stuck: number; lead?: Person; companion?: Person; slot: number
   ring?: Ring; own: Gesture; nod: number; veil: number; sing?: boolean; says?: boolean; shown?: Gesture; front?: [number, number]; hid: number
   goods?: number; trade?: Role['trade']; royal?: boolean; resumeYaw?: number
+  outing?: Outing; met?: boolean; greeted?: boolean
   /** Only in the past: when they are there, how far up they look, and the way they keep walking. */
   acts?: number; up?: number; path?: [number, number][]; leg?: number; looks?: [Look, Look]
 }
-interface Ring { who: Person[]; speaker: number; until: number; view?: [number, number, number] }
+interface Ring { who: Person[]; speaker: number; until: number; tour?: boolean; stall?: boolean }
 /** Everybody who lives in one time, and the streets they walk. */
 interface Folkdom { people: Person[]; walkers: Person[]; rings: Ring[]; nodes: [number, number][]; out: Edge[][]; edges: Edge[]; strollActs: number }
 export interface Eye { x: number; y: number; h: number; yaw: number; heading: number; pitch: number; speed: number; phase: number; lean: number; turning: number; first: boolean }
@@ -52,12 +55,48 @@ export class Crowd {
   private voiceLevel?: () => number | undefined
   private lips?: number
   private beforeTalk: Gesture = 'none'
+  private modern = true
+  private tour?: WalkingTour
+  private families: PigeonChase[] = []
+  private greeting?: { who: Person; left: number; prior: Gesture }
+
+  /** Use the same clear sightlines and single focus as Talk. Familiar faces
+   * greet you on returning, and the tomte welcomes first-time visitors too. */
+  notice(p: Person | null) {
+    if (!p || !this.modern || this.greeting || this.speaker || p.greeted) return
+    if (!p.met && !p.look.wear.includes('tomte')) return
+    if (p.body.speed > 2 || p.body.gesture === 'point') return
+    p.greeted = true
+    this.greeting = { who: p, left: 2.2, prior: p.body.gesture }
+  }
+
+  private greet(eye: Eye, dt: number) {
+    const g = this.greeting
+    if (!g) return
+    const p = g.who, b = p.body
+    const dx = eye.x - b.x, dy = eye.y - b.y, d = Math.hypot(dx, dy)
+    if (!p.on || d > 6 || (g.left -= dt) <= 0) { this.greeting = undefined; return }
+    g.prior = b.gesture
+    const k = 1 - Math.exp(-dt * 10)
+    const angle = wrap(b.yaw - Math.atan2(dx, dy))
+    b.lookYaw += (clamp(angle, -1.1, 1.1) - b.lookYaw) * k
+    const pitch = Math.atan2(eye.h + 1.65 - faceHeight(b), d)
+    const busy = p.sing || p.look.wear.includes('cup') || p.look.wear.includes('phone')
+    if (!busy && Math.abs(angle) < 1.65) b.gesture = 'wave'
+    b.lookPitch += (pitch - 0.18 * Math.max(0, Math.sin(g.left * 6)) - b.lookPitch) * k
+  }
+
+  private endGreeting() {
+    if (this.greeting) this.greeting.who.body.gesture = this.greeting.prior
+    this.greeting = undefined
+  }
 
   /** Keep their path and their place in the group while they speak to the player. */
   startTalk(p: Person) {
+    this.endGreeting()
     this.speaker = p
     this.beforeTalk = p.body.gesture
-    if (!p.edge && !p.lead && !p.path) p.resumeYaw ??= p.body.yaw
+    if (!p.edge && !p.lead && !p.path && !p.outing) p.resumeYaw ??= p.body.yaw
   }
   speak(text: string, voiceLevel?: () => number | undefined) {
     this.speaking = 0
@@ -73,6 +112,8 @@ export class Crowd {
     this.speaking = 0
     this.subtitleTime = 0
     p.body.gesture = this.beforeTalk
+    p.met = true
+    p.greeted = true
     this.speaker = null
   }
   private facePlayer(p: Person, eye: Eye, dt: number, t: number) {
@@ -95,7 +136,7 @@ export class Crowd {
     for (let i = 0; i < STROLL; i++) {
       const p = this.person(this.people.length, 'none'), prev = this.walkers[i - 1]; p.rank = i / STROLL
       // every fourth walker has company, sometimes a child
-      if (prev && !prev.lead && this.rnd() < 0.36) { p.lead = prev; p.slot = this.rnd() < 0.5 ? 1 : -1; p.rank = prev.rank; if (this.rnd() < 0.24) this.child(p) }
+      if (prev && !prev.lead && this.rnd() < 0.36) { p.lead = prev; prev.companion = p; p.slot = this.rnd() < 0.5 ? 1 : -1; p.rank = prev.rank; if (this.rnd() < 0.24) this.child(p) }
       this.walkers.push(p)
     }
     this.places(seats); this.times.set('now', this.all())
@@ -106,14 +147,16 @@ export class Crowd {
     const was = this.all(); Object.assign(this, { people: [this.me], walkers: [], rings: [], nodes: [], out: [], edges: [], strollActs: cast.strollActs }); this.network(mid)
     const groups = new Map<number, Ring>(); let last: Person | null = null
     for (const q of cast.roles) {
-      const p = this.role(q, this.rnd); if (q.beside && last) { p.lead = last; p.slot = 1; p.pace = last.pace } else if (!q.path) { const [x, y] = this.resolve(q.x, q.y), c = this.city.cell(q.x, q.y); if (Math.hypot(x - q.x, y - q.y) > 0.9 || this.city.roof[c] - this.city.terrain[c] >= 150) { this.people.pop(); continue } p.body.x = x; p.body.y = y }
+      const p = this.role(q, this.rnd); if (q.beside && last) { p.lead = last; last.companion = p; p.slot = 1; p.pace = last.pace } else if (!q.path) { const [x, y] = this.resolve(q.x, q.y), c = this.city.cell(q.x, q.y); if (Math.hypot(x - q.x, y - q.y) > 0.9 || this.city.roof[c] - this.city.terrain[c] >= 150) { this.people.pop(); continue } p.body.x = x; p.body.y = y }
       if (q.group) { let g = groups.get(q.group); if (!g) { groups.set(q.group, g = { who: [], speaker: 0, until: 0 }); this.rings.push(g) } g.who.push(p); p.ring = g } last = p
     }
-    for (let i = 0; i < cast.strollers; i++) { const p = this.role({ ...cast.stroller(() => this.rnd()), acts: cast.strollActs, x: 0, y: 0, to: [0, 1], g: 'none' }, this.rnd), prev = this.walkers[i - 1]; p.rank = i / cast.strollers; if (prev && !prev.lead && this.rnd() < 0.34) { p.lead = prev; p.slot = this.rnd() < 0.5 ? 1 : -1; p.rank = prev.rank } this.walkers.push(p) }
+    for (let i = 0; i < cast.strollers; i++) { const p = this.role({ ...cast.stroller(() => this.rnd()), acts: cast.strollActs, x: 0, y: 0, to: [0, 1], g: 'none' }, this.rnd), prev = this.walkers[i - 1]; p.rank = i / cast.strollers; if (prev && !prev.lead && this.rnd() < 0.34) { p.lead = prev; prev.companion = p; p.slot = this.rnd() < 0.5 ? 1 : -1; p.rank = prev.rank } this.walkers.push(p) }
     this.times.set(era, this.all()); Object.assign(this, was)
   }
   /** Lets the people of another time take over. */
   enter(era: Era, back = false) {
+    this.endGreeting()
+    this.modern = era === 'now'
     Object.assign(this, this.times.get(era)); this.act = 0; this.localAt = [1e9, 0]
     for (const p of this.people) { this.folk.dress(p.row, p.look); if (p.row && !back) { p.on = false; p.fade = 0; p.veil = 1; p.hid = 0 } } if (!back) this.reset()
   }
@@ -151,22 +194,49 @@ export class Crowd {
   private places(seats: Seat[]) {
     const stalls = this.plan?.stalls ?? [], booth = (x: number, y: number) => stalls.some(s => { const dx = x - s.x, dy = y - s.y, f = dx * Math.sin(s.yaw) + dy * Math.cos(s.yaw), u = dx * Math.cos(s.yaw) - dy * Math.sin(s.yaw); return Math.abs(u) < SW / 2 + 0.3 && f < SD / 2 + 0.62 && f > -SD / 2 - 0.3 })
     const free = (x: number, y: number) => { if (booth(x, y)) return false; const [u, v] = this.resolve(x, y), k = this.city.cell(u, v); return Math.hypot(u - x, v - y) < 0.12 && this.city.shoreAt(u, v) > 1.5 && this.city.roof[k] - this.city.terrain[k] < 150 && this.keep.every(q => near2(q[0], q[1], u, v) > 5) }
-    const stand = (x: number, y: number, tx: number, ty: number, g: Gesture, rank: number, ring?: Ring) => { if (!free(x, y) || this.people.length >= ROWS - 34) return null; const p = this.person(this.people.length, g); Object.assign(p.body, { x, y, h: this.city.ground(x, y), yaw: Math.atan2(tx - x, ty - y) }); p.rank = rank; p.ring = ring; ring?.who.push(p); return p }
+    // Reserve room for café guests, benches and families before filling the squares.
+    let limit = ROWS - 34
+    const stand = (x: number, y: number, tx: number, ty: number, g: Gesture, rank: number, ring?: Ring) => { if (!free(x, y) || this.people.length >= limit) return null; const p = this.person(this.people.length, g); Object.assign(p.body, { x, y, h: this.city.ground(x, y), yaw: Math.atan2(tx - x, ty - y) }); p.rank = rank; p.ring = ring; ring?.who.push(p); return p }
     const G: Gesture[] = ['cross', 'pocket', 'none', 'listen', 'pocket', 'cross', 'none']
     const chat = (x: number, y: number, n: number, rank: number) => { const g: Ring = { who: [], speaker: 0, until: 0 }, a0 = this.rnd() * 6.28, R = 0.52 + n * 0.10; for (let i = 0; i < n; i++) { const a = a0 + i / n * 6.283 + this.rnd() * 0.3; stand(x + Math.sin(a) * R, y + Math.cos(a) * R, x, y, this.pick(G), rank, g) } if (g.who.length > 1) this.rings.push(g) }
     // [east, north, people, how early in the day they turn up: low = nearly always there]
     if (this.plan) this.market(this.plan, stand, chat)
     for (const [x, y, n, k] of [...(XMAS ? [[13.5, 3.5, 3, 0.45], [9.5, -8.5, 2, 0.5]] : [[13.5, 9, 3, 0.35], [8.5, -9.5, 2, 0.4], [3.5, -7, 3, 0.62], [-1, 9.5, 2, 0.7], [-4.5, 6.5, 2, 0.5], [1.5, -11.5, 4, 0.6], [20.5, 3, 2, 0.75], [30, 14, 3, 0.7]]), [-12, -4, 2, 0.3], [120, 60, 3, 0.5], [95, 88, 2, 0.6], [140, 45, 4, 0.7], [70, 74, 2, 0.4], [162, 6, 2, 0.5], [178, 22, 3, 0.65], [150, -262, 3, 0.4], [163, -274, 2, 0.6], [140, -276, 2, 0.75], [54, 86, 2, 0.45], [38, -120, 2, 0.6], [60, -112, 3, 0.7], [-38, 74, 3, 0.55]] as number[][]) chat(x, y, n, k)
-    // a guided tour looks up at the gables on Stortorget
-    { const g: Ring = { who: [], speaker: 0, until: 1e9, view: [-14, -2, 14] }, gx = -9.6, gy = 1.2; stand(gx, gy, gx + 4, gy + 0.6, 'talk', 0.55, g); for (let i = 0; i < 8; i++) { const a = -0.95 + (i % 4) * 0.6 + (i > 3 ? 0.28 : 0), R = i > 3 ? 3.5 : 2.5; stand(gx + Math.cos(a) * R, gy + Math.sin(a) * R + 0.4, gx, gy, this.pick<Gesture>(['none', 'cross', 'pocket', 'listen', 'photo']), 0.55, g) } if (g.who.length > 2) this.rings.push(g) }
+    // Keep the guide easy to follow as the group crosses the square.
+    const tour: Ring = { who: [], speaker: 0, until: 0, tour: true }
+    const guide = stand(-9.6, 1.2, -5, 1.8, 'talk', 0.1, tour)
+    if (guide) {
+      guide.look.colours[2].set('#c23325')
+      guide.look.colours[5].set('#ffca42')
+      this.folk.dress(guide.row, guide.look)
+      for (let i = 0; i < 8; i++) {
+        const a = -0.95 + (i % 4) * 0.6 + (i > 3 ? 0.28 : 0), r = i > 3 ? 3.5 : 2.5
+        const gesture = this.pick<Gesture>(['none', 'cross', 'pocket', 'listen', 'photo'])
+        stand(-9.6 + Math.cos(a) * r, 1.6 + Math.sin(a) * r, -9.6, 1.2, i % 4 ? gesture : 'photo', 0.55, tour)
+      }
+      if (tour.who.length > 2) this.tour = new WalkingTour(tour.who)
+    }
     // photographers in front of the sights: where they stand and what they look at
     for (const [x, y, tx, ty, k] of [[2.5, 3.5, -16, -2, 0.6], [176, 6, 171.9, 13.3, 0.4], [166.5, 18.5, 171.9, 13.3, 0.7], [52, 88, 45.9, 96.6, 0.7], [104, 74, 90, 130, 0.5], [18, 12, 8, 34, 0.8]]) { const p = stand(x, y, tx, ty, 'photo', k); if (p) p.body.lookPitch = 0.12 }
     // guests at the café tables, and people resting on the benches
     const tables = new Map<number, Ring>()
     for (const s of seats) {
-      if (this.rnd() > (s.table < 0 ? (XMAS ? 0.24 : 0.42) : 0.60) || this.people.length >= ROWS) continue; const g: Gesture = s.table < 0 ? this.pick<Gesture>(['lap', 'phone', 'lap', 'cross']) : this.pick<Gesture>(['cup', 'lap', 'cup', 'lap'])
+      if (this.rnd() > (s.table < 0 ? (XMAS ? 0.24 : 0.42) : 0.60) || this.people.length >= ROWS - 6) continue; const g: Gesture = s.table < 0 ? this.pick<Gesture>(['lap', 'phone', 'lap', 'cross']) : this.pick<Gesture>(['cup', 'lap', 'cup', 'lap'])
       const p = this.person(this.people.length, g); p.look.wear = p.look.wear.filter(w => w !== 'pack' && w !== 'bag').map(w => w === 'coat' || w === 'raincoat' || w === 'dress' ? (XMAS ? 'puffer' : 'sweater') : w); p.body.scale = clamp(p.body.scale, 0.95, 1.03); Object.assign(p.body, { x: s.x, y: s.y, h: this.city.ground(s.x, s.y), yaw: s.yaw, sit: 1 }); p.sitOn = s; p.rank = s.table < 0 ? 0.3 + this.rnd() * 0.6 : 0.42 + (s.table * 0.37 % 1) * 0.5
       if (s.table >= 0) { let r = tables.get(s.table); if (!r) { tables.set(s.table, r = { who: [], speaker: 0, until: 0 }); this.rings.push(r) } r.who.push(p); p.ring = r }
+    }
+    // Give each flock a nearby family. Never separate the pair at low density.
+    limit = ROWS
+    for (const [cx, cy] of [this.plan ? [12.2, -6.6] : [6.2, -3.2], [153, -265.2], [91, 73]]) {
+      if (this.people.length > limit - 2) break
+      for (const [x, y] of [[cx, cy], [cx - 3, cy + 2], [cx - 5, cy + 4], [cx, cy + 5]]) {
+        if (!free(x, y) || !free(x - 1, y + 0.35)) continue
+        const adult = stand(x, y, x - 1, y + 0.35, 'listen', 0.21)!
+        const child = stand(x - 1, y + 0.35, x, y, 'none', 0.21)!
+        this.child(child)
+        this.families.push(new PigeonChase(adult, child, this.resolve))
+        break
+      }
     }
   }
 
@@ -174,7 +244,7 @@ export class Crowd {
   private market(plan: Plan, stand: (x: number, y: number, tx: number, ty: number, g: Gesture, rank: number, ring?: Ring) => Person | null, chat: (x: number, y: number, n: number, rank: number) => void) {
     const put = (x: number, y: number, yaw: number, g: Gesture, rank: number, up = 0) => { const p = this.person(this.people.length, g); Object.assign(p.body, { x, y, h: this.city.ground(x, y) + up, yaw }); p.body.gesture = p.own = g; p.rank = rank; return p }, wear = (p: Person, w: Wear[], c: Record<number, string> = {}) => { p.look.wear = w; for (const k in c) p.look.colours[k] = new THREE.Color(c[k]); this.folk.dress(p.row, p.look) }
     plan.stalls.forEach((s, i) => {
-      const fx = Math.sin(s.yaw), fy = Math.cos(s.yaw), at = (f: number, u: number): [number, number] => [s.x + fx * f + fy * u, s.y + fy * f - fx * u], ring: Ring = { who: [], speaker: 0, until: 0 }, [x, y] = at(0.10, (this.rnd() - 0.5) * 0.9)
+      const fx = Math.sin(s.yaw), fy = Math.cos(s.yaw), at = (f: number, u: number): [number, number] => [s.x + fx * f + fy * u, s.y + fy * f - fx * u], ring: Ring = { who: [], speaker: 0, until: 0, stall: true }, [x, y] = at(0.10, (this.rnd() - 0.5) * 0.9)
       const p = put(x, y, s.yaw, this.pick<Gesture>(['none', 'none', 'cross', 'listen']), 0.1, 0.09); const she = i % 2; Object.assign(p.look, traits(p.body.seed, she ? 0 : 1, '#' + p.look.colours[1].getHexString()), { bald: 0 }); wear(p, [she ? 'woman' : 'man', 'hands', this.rnd() < 0.5 ? 'puffer' : 'coat', she ? 'bob' : 'crop', i % 5 < 3 ? 'santa' : 'beanie', 'slim', 'boot', 'scarf', ...(p.look.beard > 0.75 ? ['whiskers'] : []) as Wear[]]); p.ring = ring; p.front = [fx, fy]; p.goods = s.goods; ring.who.push(p)
       const n = [1, 2, 1, 2, 0][i % 5]; for (let k = 0; k < n; k++) { const [a, b] = at(SD / 2 + 0.78 + this.rnd() * 0.15, n > 1 ? (k - 0.5) * 0.78 : (this.rnd() - 0.5) * 0.9), q = stand(a, b, x, y, this.pick<Gesture>(['none', 'pocket', 'listen', 'none']), 0.25 + this.rnd() * 0.5, ring); if (q && this.rnd() < 0.2) this.child(q) } this.rings.push(ring)
     })
@@ -222,17 +292,26 @@ export class Crowd {
 
   /** Everybody who is out right now, with their places in flat lists. */
   private others: Person[] = []; private ox = new Float64Array(ROWS); private oy = new Float64Array(ROWS); private on = 0
-  private stroll(p: Person, dt: number, eye: Eye, t: number, me: number) {
+  private stroll(p: Person, dt: number, eye: Eye, t: number, me: number, hour: number) {
     const b = p.body; let tx: number, ty: number, want = p.pace
-    if (p.lead) {
+    if (p.outing) {
+      const goal = p.outing
+      tx = goal.x
+      ty = goal.y
+      want = Math.min(goal.pace, Math.max(0, Math.hypot(tx - b.x, ty - b.y) - 0.06) * 2.8)
+    } else if (p.lead) {
       const L = p.lead, lb = L.body, wide = L.edge ? L.edge.l + L.edge.r > 1.5 : true, sx = Math.sin(lb.yaw), sy = Math.cos(lb.yaw), o = wide ? 0.64 : 0.12, k = wide ? 0.05 : -0.95; tx = lb.x + sy * o * p.slot + sx * k; ty = lb.y - sx * o * p.slot + sy * k; const along = (tx - b.x) * sx + (ty - b.y) * sy; want = clamp(lb.speed + along * 1.5, 0, 2.6); const gap = Math.hypot(tx - b.x, ty - b.y); if (L.wait > 0 && gap < 0.35) want = 0; else want = Math.max(want, Math.min(1.6, gap * 1.2)); tx += sx * 1.1; ty += sy * 1.1; if (L.wait > 0) { tx -= sx * 1.1; ty -= sy * 1.1 }
     } else if (p.path) {
       const T = p.path[p.leg!]; tx = T[0]; ty = T[1]; if (near2(tx, ty, b.x, b.y) < (want > 2 ? 0.8 : 0.35)) { p.leg = (p.leg! + 1) % p.path.length; if (p.looks) { const full = p.leg > 0 && p.leg <= p.path.length / 2; p.look = p.looks[full ? 0 : 1]; b.gesture = p.own = full && p.look.wear.includes('armful') ? 'carry' : 'none'; this.folk.dress(p.row, p.look) } }
     } else {
       let e = p.edge!, A = this.nodes[e.from], s = (b.x - A[0]) * e.ux + (b.y - A[1]) * e.uy; for (let i = 0; i < 4 && s > e.len - 0.5; i++) { p.edge = e = p.next!; p.next = this.onward(e); A = this.nodes[e.from]; s = (b.x - A[0]) * e.ux + (b.y - A[1]) * e.uy }
       p.lat += (p.side * (p.side > 0 ? e.r : e.l) - p.lat) * (1 - Math.exp(-dt * 0.7)); let g = Math.max(0, s) + 1.7, lat = clamp(p.lat, -e.l, e.r); if (g > e.len) { const n = p.next!; g = Math.min(g - e.len, n.len); e = n; A = this.nodes[e.from]; lat = clamp(p.lat, -e.l, e.r) } tx = A[0] + e.ux * g + e.uy * lat; ty = A[1] + e.uy * g - e.ux * lat
+      // Solo runners come out early and after work, slowing in the narrow lanes.
+      const jogging = this.modern && (hour < 9 || (hour >= 17 && hour < 21)) && !p.companion &&
+        p.row % 4 === 1 && p.own === 'none' && !p.look.wear.includes('dress')
+      if (jogging && e.l + e.r > 1.5 && !p.wait) want = 2.9 + b.seed * 0.7
       // now and then someone stops to look around or take a picture
-      if (p.wait > 0) { want = 0; if ((p.wait -= dt) <= 0) { b.gesture = p.own; p.until = 25 + this.rnd() * 70 } } else if ((p.until -= dt) < 0) { if (e.l + e.r > 2.2) { p.wait = 4 + this.rnd() * 9; b.gesture = p.look.wear.includes('phone') ? 'photo' : p.own; p.nod = this.rnd() * 0.35 } else p.until = 6 }
+      if (p.wait > 0) { want = 0; if ((p.wait -= dt) <= 0) { b.gesture = p.own; p.until = 25 + this.rnd() * 70 } } else if (!jogging && (p.until -= dt) < 0) { if (e.l + e.r > 2.2) { p.wait = 4 + this.rnd() * 9; b.gesture = p.look.wear.includes('phone') ? 'photo' : p.own; p.nod = this.rnd() * 0.35 } else p.until = 6 }
     }
     let dx = tx - b.x, dy = ty - b.y; const l = Math.hypot(dx, dy) || 1; dx /= l; dy /= l; let wx = dx * want, wy = dy * want
     const shy = (x: number, y: number, R: number, mate: boolean) => { const rx = x - b.x, ry = y - b.y, d = Math.hypot(rx, ry); if (d > R + 1.5 || d < 1e-3) return; if (d < R) { const k = (R - d) / R * 2.4; wx -= rx / d * k; wy -= ry / d * k } if (!mate && want > 0 && (rx * dx + ry * dy) / d > 0.35) { const s = (dx * ry - dy * rx) / d > -0.12 ? 1 : -1, k = (1 - d / (R + 1.5)) * 1.15; wx += dy * s * k; wy -= dx * s * k } }
@@ -242,29 +321,63 @@ export class Crowd {
     const v = Math.hypot(b.x - x0, b.y - y0) / dt; b.speed += (v - b.speed) * (1 - Math.exp(-dt * 7)); const h = this.city.ground(b.x, b.y); b.h += (h - b.h) * (1 - Math.exp(-dt * 12))
     const yaw = b.speed > 0.25 ? Math.atan2(p.vx, p.vy) : p.lead && p.lead.wait > 0 ? p.lead.body.yaw : b.yaw, dy2 = wrap(yaw - b.yaw) * (1 - Math.exp(-dt * 5)); b.yaw = wrap(b.yaw + dy2); b.turn += (clamp(-dy2 / dt * b.speed * 0.014, -0.1, 0.1) - b.turn) * a
     if (b.speed > 0.2) { const f = b.phase; b.phase += b.speed * dt / stride(b.speed, b.scale); if (Math.floor(f * 2) !== Math.floor(b.phase * 2)) { const d = Math.hypot(b.x - eye.x, b.y - eye.y); if (d < 17) this.onStep(d, Math.sin(Math.atan2(b.x - eye.x, b.y - eye.y) - eye.yaw), b, Math.floor(b.phase * 2) % 2 === 0) } }
+    if (p.outing) {
+      if (b.speed < 0.25) lookAtStop(p, dt)
+      else this.glance(p, eye, dt, t)
+      return
+    }
     if (want > 0.5 && b.speed < 0.25) { if ((p.stuck += dt) > 1.8 && !p.lead) { p.stuck = 0; if (p.path) p.leg = (p.leg! + 1) % p.path.length; else { p.side = -p.side * 0.8; const e = p.edge!; p.edge = e.back; p.next = this.onward(e.back) } } } else p.stuck = 0
     this.glance(p, eye, dt, t)
+    if (this.modern && (p.lead || p.companion)) this.walkAndTalk(p, t)
+  }
+  /** Companions trade a few words, then walk in silence for a while.
+   * Both use the same clock, so they take turns and never talk over one another. */
+  private walkAndTalk(p: Person, t: number) {
+    const lead = p.lead ?? p, mate = p.lead ?? p.companion!
+    const b = p.body, other = mate.body
+    const phase = (t + lead.body.seed * 30) % 18
+    const chatting = phase < 8 && mate.on && near2(b.x, b.y, other.x, other.y) < 2.5 &&
+      !lead.wait && p.own !== 'phone' && mate.own !== 'phone'
+    p.says = chatting && (p === lead ? phase < 3.8 : phase > 4.2)
+    if (p.says) b.gesture = 'chat'
+    else if (b.gesture === 'chat' || b.gesture === 'listen') b.gesture = p.own
   }
   /** Eyes wander, meet a companion's, and notice you when you come close. */
   private glance(p: Person, eye: Eye, dt: number, t: number) {
     const b = p.body, q = b.seed * 50; let yaw = 0.42 * Math.sin(t * 0.37 + q) * smooth(0.1, 0.7, Math.sin(t * 0.21 + q * 2)), pitch = 0.05 * Math.sin(t * 0.29 + q); if (p.wait > 0) { yaw = 0.7 * Math.sin(t * 0.5 + q); pitch = p.nod } if (p.up) { yaw *= 0.8; pitch += p.up }
-    const mate = p.lead ?? this.people.find(o => o.lead === p && o.on); if (mate && Math.sin(t * 0.33 + (p.lead ?? p).body.seed * 50) > 0.1) { yaw = clamp(wrap(Math.atan2(mate.body.x - b.x, mate.body.y - b.y) - b.yaw), -0.85, 0.85); pitch = clamp((mate.body.scale - b.scale) * 1.3, -0.4, 0.4) }
-    const d = Math.hypot(eye.x - b.x, eye.y - b.y); if (d < 3.4 && b.seed > 0.35 && b.gesture !== 'phone') { const a = wrap(Math.atan2(eye.x - b.x, eye.y - b.y) - b.yaw); if (Math.abs(a) < 1.25) { yaw = clamp(a, -1.1, 1.1); pitch = 0 } }
+    const mate = p.lead ?? p.companion
+    if (mate?.on && (mate.says || Math.sin(t * 0.33 + (p.lead ?? p).body.seed * 50) > 0.1)) {
+      yaw = clamp(-wrap(Math.atan2(mate.body.x - b.x, mate.body.y - b.y) - b.yaw), -0.85, 0.85)
+      pitch = clamp((mate.body.scale - b.scale) * 1.3, -0.4, 0.4)
+      if (mate.says) pitch -= 0.09 * Math.max(0, Math.sin(t * 5 + q))
+    }
+    const d = Math.hypot(eye.x - b.x, eye.y - b.y); if (d < 3.4 && b.seed > 0.35 && b.gesture !== 'phone') { const a = wrap(Math.atan2(eye.x - b.x, eye.y - b.y) - b.yaw); if (Math.abs(a) < 1.25) { yaw = clamp(-a, -1.1, 1.1); pitch = 0 } }
     const k = 1 - Math.exp(-dt * 4); b.lookYaw += (yaw - b.lookYaw) * k; b.lookPitch += (pitch - b.lookPitch) * k
   }
   private converse(g: Ring, dt: number, t: number) {
     const on = g.who.filter(p => p.on && p !== this.speaker); for (const p of g.who) p.says = false; if (on.length < 2) { for (const p of on) this.glance(p, { x: 1e9, y: 0 } as Eye, dt, t); return } if ((g.until -= dt) < 0) { g.until = 4 + this.rnd() * 8; g.speaker = Math.floor(this.rnd() * on.length) }
     const s = on[g.speaker % on.length], k = 1 - Math.exp(-dt * 3.5); s.says = true
-    on.forEach((p, i) => { const b = p.body, up = g.view && Math.sin(t * 0.17 + (i === 0 ? 0 : b.seed * 1.2)) > 0.25, q = p === s ? on[(g.speaker + 1 + Math.floor(t * 0.25)) % on.length] : s, T: [number, number, number] = up ? g.view! : [q.body.x, q.body.y, q.body.h + 1.6 * q.body.scale], a = q === p && !up ? 0 : wrap(Math.atan2(T[0] - b.x, T[1] - b.y) - b.yaw)
-      if (!b.sit) b.gesture = p === s && p.own !== 'photo' ? 'talk' : p.own === 'talk' ? 'none' : p.own; b.lookYaw += (clamp(a, -1.15, 1.15) - b.lookYaw) * k; b.lookPitch += (clamp(Math.atan2(T[2] - b.h - 1.6 * b.scale - (b.sit ? -0.4 : 0), Math.hypot(T[0] - b.x, T[1] - b.y)), -0.35, 0.6) + (p !== s ? 0.05 * Math.max(0, Math.sin(t * 2.1 + b.seed * 30)) * Math.sin(t * 6) : 0) - b.lookPitch) * k })
+    on.forEach(p => {
+      const b = p.body
+      const offset = 1 + Math.floor(t * 0.25) % (on.length - 1)
+      const q = p === s ? on[(g.speaker + offset) % on.length] : s
+      const T = [q.body.x, q.body.y, faceHeight(q.body)]
+      const a = wrap(Math.atan2(T[0] - b.x, T[1] - b.y) - b.yaw)
+      if (!b.sit) b.gesture = p === s && p.own !== 'photo' ? 'talk' : p.own === 'talk' ? 'none' : p.own; b.lookYaw += (clamp(-a, -1.15, 1.15) - b.lookYaw) * k; b.lookPitch += (clamp(Math.atan2(T[2] - b.h - 1.6 * b.scale - (b.sit ? -0.4 : 0), Math.hypot(T[0] - b.x, T[1] - b.y)), -0.35, 0.6) + (p !== s ? 0.05 * Math.max(0, Math.sin(t * 2.1 + b.seed * 30)) * Math.sin(t * 6) : 0) - b.lookPitch) * k })
   }
   /** Circles you bump into: people who stand still. */
   *solid(): Iterable<[number, number, number]> { yield* this.hits }
 
   /** Moves everyone and hands the visible ones to the renderer. `shot` is what a story camera is looking at. */
-  update(dt: number, t: number, hour: number, eye: Eye, cam: THREE.PerspectiveCamera, shot: number[] | null, coarse: boolean, sunny: boolean) {
+  update(dt: number, t: number, hour: number, eye: Eye, cam: THREE.PerspectiveCamera, shot: number[] | null, coarse: boolean, sunny: boolean, birds: readonly GroundBird[] = []) {
     const step = clamp(dt, 0.001, 0.06), dens = busy(hour) * this.amount * (coarse ? 0.62 : 1), want = this.strollActs >> this.act & 1 ? Math.round(this.walkers.length * dens) : 0; cam.updateMatrixWorld(); this.frustum.setFromProjectionMatrix(this.pv.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)); const C = cam.position
     const speaker = this.speaker
+    // Let the usual pose advance underneath the greeting.
+    if (this.greeting) this.greeting.who.body.gesture = this.greeting.prior
+    if (this.modern) {
+      this.tour?.update(step, hour, speaker)
+      for (const family of this.families) family.update(step, hour, speaker, birds, eye)
+    }
     let made = 0
     this.walkers.forEach((p, i) => {
       if (p.lead || p === speaker || p === speaker?.lead) return; const d = Math.hypot(p.body.x - eye.x, p.body.y - eye.y), use = i < want
@@ -273,12 +386,33 @@ export class Crowd {
     for (const p of this.people) if (p.lead) { const L = p.lead; if (L.on && !p.on) { const b = p.body, l = L.body; [b.x, b.y] = this.resolve(l.x + Math.cos(l.yaw) * 0.6 * p.slot, l.y - Math.sin(l.yaw) * 0.6 * p.slot); b.h = this.city.ground(b.x, b.y); b.yaw = l.yaw; b.speed = l.speed; p.vx = L.vx; p.vy = L.vy; p.on = true; p.fade = L.fade } if (!L.on) p.on = false; else if (p.fade > L.fade) p.fade = L.fade }
     this.hits.length = 0; let talk = 0, at = 0; this.on = 0; for (const p of this.people) if (p.on && p.row !== 0) { this.others[this.on] = p; this.ox[this.on] = p.body.x; this.oy[this.on++] = p.body.y }
     for (const p of this.people) {
-      if (p.row === 0) continue; const b = p.body, d = Math.hypot(b.x - eye.x, b.y - eye.y), still = !!p.ring || !!p.path || !p.edge && !p.lead, there = p.rank < dens * 1.02 && (p.acts === undefined || (p.acts >> this.act & 1) === 1)
-      if (still) { const here = there || p === speaker || p === speaker?.lead; if (here !== p.on && here) { p.on = true; if (d > 60 || this.fresh) p.fade = 1 } if (!here) { p.fade -= dt * 0.9; if (p.fade <= 0) p.on = false } if (p.on && d < 3) this.hits.push([b.x, b.y, 0.24]); if (p.on && p.ring && d < 26) talk += 1 / (1 + d * d * 0.02) }
+      if (p.row === 0) continue
+      const b = p.body, d = Math.hypot(b.x - eye.x, b.y - eye.y)
+      const still = !!p.ring || !!p.path || !p.edge && !p.lead
+      const open = p.ring?.stall ? hour >= 8 && hour < 20 : p.outing?.open ?? true
+      const there = open && p.rank < dens * 1.02 && (p.acts === undefined || (p.acts >> this.act & 1) === 1)
+      if (still) {
+        const here = there || p === speaker || p === speaker?.lead
+        if (!p.on && here) {
+          p.on = true
+          p.fade = d > 60 || this.fresh ? 1 : 0
+        }
+        if (!here && p.on) {
+          p.fade = Math.max(0, p.fade - dt * 0.9)
+          if (p.fade === 0) p.on = false
+        }
+        if (p.on && d < 3 && (!p.outing || b.speed < 0.25)) this.hits.push([b.x, b.y, 0.24])
+        if (p.on && d < 26 && (p.ring || p.says)) talk += 1 / (1 + d * d * 0.02)
+      } else if (p.on && p.says && d < 20) talk += 1 / (1 + d * d * 0.02)
       if (!p.on) continue; if (p.fade < 1 && (still ? there : p.lead ? p.lead.fade > p.fade : this.walkers.indexOf(p) < want)) p.fade = Math.min(1, p.fade + dt * 1.1)
-      if (speaker && (p === speaker || p.lead === speaker || p === speaker.lead)) {
+      if (p.greeted && d > 7.5) p.greeted = false
+      if (p.outing?.paused || (speaker && (p === speaker || p.lead === speaker || p === speaker.lead))) {
         p.vx = p.vy = b.speed = b.turn = 0
-        if (p !== speaker) this.glance(p, eye, dt, t)
+        if (p !== speaker) {
+          p.says = false
+          if (b.gesture === 'chat' || b.gesture === 'talk') b.gesture = 'listen'
+          this.glance(p, eye, dt, t)
+        }
         continue
       }
       if (p.resumeYaw !== undefined) {
@@ -286,10 +420,11 @@ export class Crowd {
         b.yaw += diff * (1 - Math.exp(-dt * 5))
         if (Math.abs(diff) < 0.01) { b.yaw = p.resumeYaw; p.resumeYaw = undefined }
       }
-      if (p.sing) { b.lookYaw = 0.10 * Math.sin(t * 0.5 + b.seed * 9); b.lookPitch = 0.05 + 0.05 * Math.sin(t * 1.35 + b.seed * 2); b.turn = 0.022 * Math.sin(t * 1.35 + b.seed) } else if (!still || p.path) { while (at < this.on && this.others[at].row < p.row) at++; this.stroll(p, step, eye, t, this.others[at] === p && at < this.on ? at : -1) } else if (!p.ring && d < 70) { if (b.gesture !== 'photo') this.glance(p, eye, dt, t) }
+      if (p.sing) { b.lookYaw = 0.10 * Math.sin(t * 0.5 + b.seed * 9); b.lookPitch = 0.05 + 0.05 * Math.sin(t * 1.35 + b.seed * 2); b.turn = 0.022 * Math.sin(t * 1.35 + b.seed) } else if (!still || p.path || p.outing) { while (at < this.on && this.others[at].row < p.row) at++; this.stroll(p, step, eye, t, this.others[at] === p && at < this.on ? at : -1, hour) } else if (!p.ring && d < 70) { if (b.gesture !== 'photo') this.glance(p, eye, dt, t) }
     }
     for (const g of this.rings) if (g.who.length && near2(g.who[0].body.x, g.who[0].body.y, eye.x, eye.y) < 6400) this.converse(g, dt, t)
     if (speaker) this.facePlayer(speaker, eye, dt, t)
+    else this.greet(eye, step)
     this.chatter += (clamp(talk * 0.16) - this.chatter) * (1 - Math.exp(-dt * 1.5)); this.fresh = false
 
     // ---- you

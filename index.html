@@ -25,27 +25,66 @@
   <div id="hud">
     <div id="where"><p class="sign" id="street" lang="sv">Stortorget</p><p id="beside" lang="sv"></p></div>
     <button id="next" aria-label="Open the map"><svg id="needle" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="18.5"/><path d="M20 7l7.5 20L20 22.6 12.500 27z"/></svg><span><b id="nextName"></b><small id="nextInfo"></small></span></button>
-    <nav id="tools" aria-label="Tools">
-      <button id="mapBtn"><kbd>M</kbd>Map</button>
-      <button id="viewBtn"><kbd>V</kbd>Switch view</button>
-      <button id="soundBtn" aria-pressed="true">Sound on</button>
-      <button id="setBtn" aria-expanded="false" aria-controls="settings">Settings</button>
+    <nav id="tools" aria-label="Walking controls">
+      <button id="mapBtn" aria-label="Map" aria-keyshortcuts="M" data-tip="Map · M">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5.5 9 3l6 2.5L21 3v15.5L15 21l-6-2.5L3 21zM9 3v15.5M15 5.5V21"/></svg><span>Map</span>
+      </button>
+      <button id="viewBtn" aria-label="Switch view" aria-keyshortcuts="V" data-tip="Switch view · V">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h4l2-3h6l2 3h4v13H3z"/><circle cx="12" cy="13" r="4"/></svg>
+      </button>
+      <button id="soundBtn" aria-label="Sound" aria-pressed="true" data-tip="Mute sound">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3z"/><path class="audible" d="M15.5 8a6 6 0 0 1 0 8M18.5 5a10 10 0 0 1 0 14"/><path class="muted" d="m16 10 5 5m0-5-5 5"/></svg>
+      </button>
+      <button id="hideBtn" aria-label="Hide interface" aria-keyshortcuts="H" data-tip="Hide interface · H">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8V4h5m8 0h5v4M3 16v4h5m8 0h5v-4"/></svg>
+      </button>
+      <button id="setBtn" aria-label="Settings" data-tip="Settings" aria-expanded="false" aria-controls="settings">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h3m5 0h10M3 17h10m5 0h3"/><circle cx="8.5" cy="7" r="2.5"/><circle cx="15.5" cy="17" r="2.5"/></svg>
+      </button>
     </nav>
-    <div id="settings" hidden>
+    <section id="settings" aria-labelledby="settingsTitle" hidden>
+      <header><h2 id="settingsTitle">Settings</h2><button id="closeSettings" aria-label="Close settings">×</button></header>
       <label>Season<select id="season"><option value="christmas">Christmas</option><option value="summer">Late summer</option></select></label>
       <label>Picture quality<select id="quality"><option value="auto">Automatic</option><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option></select></label>
       <label>People in the streets<select id="people"><option value="many">Many</option><option value="some">A few</option><option value="none">Nobody</option></select></label>
       <label>Walking speed<input id="pace" type="range" min="0.4" max="1.8" step="0.1" value="1"></label>
       <label>Look speed<input id="sens" type="range" min="0.4" max="2" step="0.1" value="1"></label>
+      <details id="controls">
+        <summary>Controls</summary>
+        <p class="keys">WASD to walk, Shift to run, mouse to look. Esc releases the mouse. Press V to switch views, M for the map and C for the clock. Press F to talk, E for stories and hold T to travel in time.</p>
+        <p class="touch">Drag on the left to walk or further to run. Drag on the right to look. Tap Talk above a person to start a conversation.</p>
+        <button id="hideFromSettings">Hide interface <kbd>H</kbd></button>
+        <p>Tap or click anywhere to bring the controls back.</p>
+      </details>
+    </section>
+    <div id="clock">
+      <button id="clockBtn" title="Time of day (C)" aria-expanded="false" aria-controls="timePanel" aria-keyshortcuts="C">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+        <b id="timeText"></b><span id="timeLabel"></span>
+        <svg class="chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="m3 10 5-5 5 5"/></svg>
+      </button>
+      <div id="timePanel" hidden>
+        <label for="time">Time of day</label>
+        <input id="time" type="range" min="5" max="24" step="0.02">
+        <div aria-hidden="true"><span>05:00</span><span>12:00</span><span>18:00</span><span>00:00</span></div>
+      </div>
     </div>
-    <div id="clock"><label for="time"><b id="timeText"></b><span id="timeLabel"></span></label><input id="time" type="range" min="5" max="24" step="0.02" aria-label="Time of day"></div>
     <div id="then"><b id="thenYear"></b><span id="thenDate"></span></div>
-    <button id="shift" hidden><span class="how"></span><span></span></button>
-    <button id="look" hidden><kbd>E</kbd><span></span></button>
+    <div id="actions">
+      <button id="look" aria-keyshortcuts="E" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6Q8 3 2 5v14q6-2 10 1 4-3 10-1V5q-6-2-10 1v14z"/></svg>
+        <span></span><kbd>E</kbd>
+      </button>
+      <button id="shift" aria-keyshortcuts="T" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h14M5 21h14M7 3v3c0 3 3 4 5 6-2 2-5 3-5 6v3m10-18v3c0 3-3 4-5 6 2 2 5 3 5 6v3"/></svg>
+        <span class="how">Hold <kbd>T</kbd></span><span></span>
+      </button>
+    </div>
     <button id="talk" hidden aria-keyshortcuts="F"><kbd>F</kbd>Talk</button>
     <p id="hint" role="status"></p>
   </div>
 
+  <p id="restore" role="status"></p>
   <div id="year" aria-hidden="true"></div>
 
   <section id="conversation" role="dialog" aria-modal="true" aria-labelledby="speaker" hidden>
@@ -70,8 +109,9 @@
   </section>
 
   <section id="map" role="dialog" aria-labelledby="mTitle" hidden>
-    <div id="mapSide"><h2 id="mTitle" tabindex="-1">Where to next?</h2><p>Pick a place to go straight there, or close the map and walk.</p><ol id="stops"></ol><button id="mClose"><kbd>M</kbd>Close map</button></div>
+    <div id="mapSide"><h2 id="mTitle" tabindex="-1">Where to next?</h2><p>Pick a place to go straight there, or close the map and walk.</p><ol id="stops"></ol></div>
     <div id="mapBox"><canvas id="mapCanvas"></canvas><div id="mapPins"></div></div>
+    <button id="mClose" title="Close map (M)" aria-label="Close map" aria-keyshortcuts="M Escape">×</button>
   </section>
   <noscript>This walk needs JavaScript.</noscript>
   <script type="module" src="/src/main.ts"></script>

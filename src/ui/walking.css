@@ -1,0 +1,168 @@
+/* Leave the middle of the street clear. Keep the two corners reachable above phone safe areas. */
+#hud {
+  --low: max(var(--edge), env(safe-area-inset-bottom));
+  --left: max(var(--edge), env(safe-area-inset-left));
+  --right: max(var(--edge), env(safe-area-inset-right));
+  --top: max(var(--edge), env(safe-area-inset-top));
+  --glass: #0a162ae6;
+  --line: #ffffff2b;
+  position: fixed; inset: 0; pointer-events: none; opacity: 0; visibility: hidden;
+  transition: opacity .35s, visibility 0s .35s;
+}
+body[data-mode=walk]:not([data-immersive]) #hud:not(.arriving) { opacity: 1; visibility: visible; transition: opacity .55s }
+#hud :is(button, input, select, #settings, #timePanel) { pointer-events: auto }
+body:not([data-mode=walk]) #hud *, body[data-immersive] #hud *, #hud.arriving * { pointer-events: none }
+#hud svg:not(#needle) { fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.8; width: 21px; height: 21px; flex: none }
+#tools, #clockBtn, #actions, #next, #settings, #timePanel {
+  background: var(--glass); border: 1px solid var(--line); box-shadow: 0 3px 14px #0003;
+}
+#tools, #clock, #actions, #hint, #where, #then, #next { position: absolute }
+#where, #then, #next { top: var(--top) }
+#where { left: var(--left); max-width: 45vw }
+#street { font-size: 19px; padding: 10px 15px 11px; transform-origin: 50% 0; overflow-wrap: anywhere }
+#street.turn { animation: turn .5s }
+@keyframes turn { 40% { transform: perspective(500px) rotateX(-82deg) } 41% { transform: perspective(500px) rotateX(82deg) } }
+#beside { margin: 8px 0 0 3px; font: 500 16px/1.2 var(--sign); text-shadow: 0 1px 5px #000, 0 0 2px #000 }
+#next { right: var(--right); display: flex; gap: 10px; align-items: center; border-radius: 30px; padding: 6px 17px 6px 7px; transition: background .2s }
+#next:hover, #clockBtn:hover { background: var(--night) }
+#needle { width: 36px; height: 36px; flex: none }
+#next circle { fill: var(--enamel); stroke: #ffffffc4; stroke-width: 1.5 }
+#next path { fill: var(--lantern) }
+#next b { display: block; font: 600 18px/1.15 var(--sign) }
+#next small { display: block; font-size: 14px; line-height: 1.35; color: #d7dfec; font-variant-numeric: tabular-nums }
+#next.here #nextName { display: none }
+#next.here #needle { height: 30px; width: 30px }
+#next.here #nextInfo { font-size: 15px; color: white; font-weight: 500 }
+
+/* Toolbar and time of day */
+#tools, #clock, #actions { bottom: var(--low); transition: opacity .4s }
+#tools, #actions { display: flex; align-items: center; border-radius: 17px; padding: 3px }
+#tools { left: var(--left) }
+#tools button, #clockBtn, #actions button {
+  position: relative; display: flex; align-items: center; justify-content: center;
+  gap: 8px; min-height: 44px; min-width: 44px; font-size: 16px; font-weight: 500;
+  border-radius: 13px; transition: background-color .18s, color .18s; line-height: 1.2;
+}
+#tools button:is(:hover, :focus-visible, [aria-expanded=true]), #clockBtn[aria-expanded=true] { color: var(--lantern); background-color: #20304a }
+#tools #mapBtn { padding: 0 14px }
+#soundBtn[aria-pressed=true] .muted, #soundBtn[aria-pressed=false] .audible, #controls .touch { display: none }
+#soundBtn[aria-pressed=false] { color: var(--lantern) }
+@media (hover: hover) {
+  #tools button:is(:hover, :focus-visible)::after {
+    content: attr(data-tip); position: absolute; bottom: calc(100% + 13px); background: var(--night); color: white;
+    padding: 8px 12px; border-radius: 8px; font-size: 14px; white-space: nowrap; pointer-events: none;
+  }
+  #tools button:first-child::after, body:not([data-era=now]) #viewBtn::after { left: 0 }
+  #hud:has(#settings:not([hidden])) #tools button::after { display: none }
+}
+#clock { right: var(--right); bottom: calc(var(--low) + 4px) }
+#clockBtn { padding: 0 15px; border-radius: 24px }
+#clockBtn svg:first-child { color: var(--lantern) }
+#clockBtn b { font: 600 19px/1 var(--sign); font-variant-numeric: tabular-nums }
+#timeLabel { color: #d7dfec; font-size: 15px }
+#clockBtn svg.chevron { width: 14px; height: 14px }
+#clockBtn[aria-expanded=true] .chevron { transform: rotate(180deg) }
+#settings, #timePanel {
+  position: absolute; z-index: 3; background: #0b172bfa; border-radius: 18px;
+  padding: 18px 20px; width: min(320px, 100vw - var(--left) - var(--right));
+  max-height: calc(100dvh - var(--low) - var(--top) - 66px); overflow: auto; overscroll-behavior: contain;
+}
+#timePanel { bottom: calc(100% + 12px); right: 0 }
+#timePanel label { font: 600 19px/1.3 var(--sign) }
+#timePanel input { display: block; height: 42px; margin: 4px 0 6px; border-radius: 12px; outline-offset: 0 }
+#timePanel div { position: relative; display: flex; justify-content: space-between; font-size: 14px; color: var(--mute); font-variant-numeric: tabular-nums }
+/* The thumb travels from 05:00 to midnight, inset by its radius at both ends. */
+#timePanel span:nth-child(2), #timePanel span:nth-child(3) { position: absolute; transform: translateX(-50%) }
+#timePanel span:nth-child(2) { left: calc(13px + (100% - 26px) * 7 / 19) }
+#timePanel span:nth-child(3) { left: calc(13px + (100% - 26px) * 13 / 19) }
+#settings { left: var(--left); bottom: calc(var(--low) + 64px); display: grid; gap: 13px }
+#settings header { display: flex; justify-content: space-between; align-items: center; margin: -6px -9px -3px 0 }
+#settings h2 { font: 400 32px/1 var(--place) }
+#closeSettings { width: 44px; height: 44px; text-align: center; font-size: 28px }
+#settings label { display: grid; gap: 5px; font-size: 16px }
+#settings select { background: #ffffff1c; border: 0; border-radius: 7px; padding: 9px 10px }
+#settings option { color: #111 }
+#controls { border-top: 1px solid var(--line); font-size: 15px; color: var(--mute) }
+#controls summary { cursor: pointer; color: white; font-weight: 500; padding: 12px 0 5px }
+#hideFromSettings { padding: 8px 0; min-height: 44px; color: var(--lantern) }
+#hideFromSettings kbd { margin-left: 6px }
+#closeSettings:hover, #controls summary:hover { color: var(--lantern) }
+
+/* Keep story and time travel in the same place as you cross between eras. */
+#actions { left: 50%; transform: translateX(-50%); gap: 3px; max-width: calc(100vw - var(--left) - var(--right)) }
+#actions:has(#look[hidden]):has(#shift[hidden]) { display: none }
+#actions button { padding: 0 14px; white-space: nowrap; min-width: 0 }
+#actions kbd { margin: 0; height: 22px; min-width: 22px; border-width: 1px }
+#look { background: var(--lantern); color: var(--lantern-ink) }
+#look span { overflow: hidden; text-overflow: ellipsis; font-weight: 600 }
+#look kbd { border-color: #61360080 }
+#look:hover { background: #ffcb8a }
+#shift {
+  flex: none; background: linear-gradient(90deg, #9a491d calc(var(--p, 0) * 100%), transparent 0);
+  touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+}
+#shift:hover { background-color: #ffffff17 }
+#shift .how { display: flex; align-items: center; gap: 6px }
+#shift svg, #shift kbd { color: var(--lantern) }
+#hint, #restore {
+  width: max-content; max-width: min(88vw, 540px); left: 50%; transform: translateX(-50%);
+  text-align: center; color: white; text-shadow: 0 1px 4px #000; background: #071226c9; border-radius: 12px;
+  padding: 6px 13px; font: 500 16px/1.35 var(--text); text-wrap: balance; pointer-events: none; opacity: 0;
+}
+#hint { bottom: calc(var(--low) + 65px); transition: opacity .45s }
+#hint.on { opacity: 1 }
+#restore { position: fixed; bottom: max(28px, env(safe-area-inset-bottom)) }
+body[data-immersive][data-mode=walk] #restore { animation: restore 2.8s both }
+@keyframes restore { 0%, 74% { opacity: 1 } 100% { opacity: 0 } }
+@media (prefers-reduced-motion: reduce) {
+  body[data-immersive][data-mode=walk] #restore { animation-duration: 2.8s !important; animation-timing-function: steps(1, end) }
+}
+#then { display: none; right: var(--right); text-align: right; text-shadow: 0 1px 8px #000b }
+#then b { display: block; font: 400 60px/.9 var(--place) }
+#then span { display: block; margin-top: 8px; font: 600 17px/1.25 var(--sign) }
+body:not([data-era=now]) :is(#next, #clock, #mapBtn) { display: none }
+body:not([data-era=now]) #then { display: block }
+#hud:has(:is(#settings, #timePanel):not([hidden])) :is(#hint, #talk, #actions) { visibility: hidden }
+#hud.moving :is(#tools, #clock):not(:has(:focus-visible)) { opacity: 0 }
+#hud.moving :is(#tools, #clock):not(:has(:focus-visible)) button { pointer-events: none }
+body[data-crossing] #hud > :not(#actions), body[data-crossing] #look { visibility: hidden }
+body[data-crossing] #marks, body[data-immersive] :is(#marks, #year), body:has(#hud.arriving) #marks { opacity: 0 }
+body[data-crossing] #actions { background: transparent; border-color: transparent; box-shadow: none }
+body[data-crossing] #shift { background-color: var(--glass); transition: none }
+@media (max-width: 1120px) {
+  #actions { bottom: calc(var(--low) + 66px) }
+  #hint { bottom: calc(var(--low) + 128px) }
+  #hud:not(:has(#actions button:not([hidden]))) #hint { bottom: calc(var(--low) + 64px) }
+}
+@media (max-width: 760px), (max-aspect-ratio: 1/1) {
+  #where { max-width: 41vw }
+  #street { font-size: 17px; padding: 10px 12px }
+  #beside { font-size: 14px }
+  #next { padding: 5px 12px 5px 6px; gap: 7px; max-width: 48vw; min-height: 44px }
+  #needle { width: 29px; height: 29px }
+  #next b { font-size: 16px }
+  #next small, #next.here #nextInfo { font-size: 13px }
+  #then b { font-size: 48px }
+  #then span { font-size: 15px; max-width: 44vw }
+  #clockBtn { gap: 5px; padding: 0 10px }
+  #tools #mapBtn { padding: 0 }
+  #timeLabel, #mapBtn span, #clockBtn svg.chevron, #actions kbd { display: none }
+  #actions { width: max-content; bottom: calc(var(--low) + 62px) }
+  #actions button { font-size: 16px; padding: 0 12px; gap: 6px }
+  #look span { white-space: normal; text-align: center; text-wrap: balance }
+  #hint { font-size: 15px; bottom: calc(var(--low) + 124px) }
+  #timePanel::before { content: attr(data-label); float: right; color: var(--mute) }
+}
+@media (max-width: 365px) {
+  #hud { --edge: 12px }
+  #next { gap: 4px; padding-right: 9px; max-width: 50vw }
+  #next small { font-size: 12px }
+  #clockBtn { padding: 0 7px }
+  #clockBtn svg:first-child { display: none }
+  #actions button { padding: 0 8px; font-size: 15px }
+}
+@media (pointer: coarse) {
+  #hud kbd, #controls .keys { display: none }
+  #controls .touch { display: block }
+  #controls summary { padding-bottom: 10px }
+}

@@ -5,6 +5,7 @@ import '@fontsource/barlow/latin-600.css'
 import '@fontsource/barlow-semi-condensed/latin-500.css'
 import '@fontsource/barlow-semi-condensed/latin-600.css'
 import './ui/style.css'
+import './ui/walking.css'
 import * as THREE from 'three'
 import { Ambience } from './audio/ambience'
 import { conversation, voiceFor } from './content/conversations'
@@ -24,6 +25,7 @@ import type { Era, Moment } from './time/era'
 import { HOLD, Shift } from './time/shift'
 import { ConversationPanel } from './ui/conversation'
 import { TownMap } from './ui/map'
+import { WalkingControls } from './ui/walking'
 import { World } from './world/world'
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
@@ -45,6 +47,7 @@ async function boot() {
   let city; try { city = await loadCity(f => { bar.style.transform = `scaleX(${f * 0.3})` }) } catch { fail('The city data didn’t load. Reload the page to try again.'); return }
   await world.build(city, (l, f) => progress(l, 0.3 + f * 0.7))
   const cam = world.camera, player = new Player(cam, city, canvas), sound = new Ambience(); player.circles.push(...world.circles)
+  const controls = new WalkingControls(canvas, touch)
   const guide = new Guide(city, (x, y) => player.resolve(x, y))
   const crowd = new Crowd(city, world.folk, (x, y) => player.resolve(x, y), (a, b) => guide.clear(a, b), world.seats, [...SITES.map(s => s.pos as [number, number]), [17, -7]], world.plan); player.bodies = () => crowd.solid(); const pigeons = new Pigeons(city, (x, y) => player.resolve(x, y)); world.scene.add(pigeons.mesh); world.folk.shScene.add(pigeons.shade); player.place(17, -7, -72 * Math.PI / 180, 0.02)
   // the walls and the people of the past, made ready while the town of that time is in force
@@ -56,7 +59,16 @@ async function boot() {
   // ---- time of day, painted with the real sky colours
   const time = $<HTMLInputElement>('time')
   { const a = new Atmosphere(), stops: string[] = []; for (let h = 5; h <= 24; h += 0.5) { a.set(Math.min(h, 23.99)); const lit = 0.35 + 0.65 * smooth(-12, 4, a.altitude); stops.push('#' + a.zenith.clone().lerp(a.horizon, 0.55).multiplyScalar(lit * 1.1).getHexString()) } time.style.setProperty('--track', `linear-gradient(90deg, ${stops.join(',')})`) }
-  const showTime = () => { const a = world.atmos, m = Math.round(a.hour * 60 / 5) * 5; $('timeText').textContent = `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`; $('timeLabel').textContent = a.label; time.value = String(a.hour < 5 ? 24 : a.hour); time.setAttribute('aria-valuetext', `${$('timeText').textContent}, ${a.label}`) }
+  const showTime = () => {
+    const { hour, label } = world.atmos, m = Math.round(hour * 60 / 5) * 5
+    const text = `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`
+    $('timeText').textContent = text
+    $('timeLabel').textContent = label
+    $('timePanel').dataset.label = label
+    $('clockBtn').setAttribute('aria-label', `Change time of day, ${text}, ${label}`)
+    time.value = String(hour < 5 ? 24 : hour)
+    time.setAttribute('aria-valuetext', `${text}, ${label}`)
+  }
   const setHour = (h: number) => { world.setHour(Math.min(h, 23.98)); showTime() }
   let lastHour = Math.floor(world.atmos.hour)
   time.addEventListener('input', () => { setHour(+time.value); const h = Math.floor(world.atmos.hour); if (h !== lastHour) { lastHour = h; sound.bell(0.05, 208, 0, 0.3) } })
@@ -103,7 +115,7 @@ async function boot() {
     const body = $('sBody'); body.classList.remove('swap'); void body.offsetWidth; body.classList.add('swap'); flyTo(frame(b))
   }
   const openStory = (s: Site) => {
-    if (mode !== 'walk') return; site = s; setMode('story'); player.enabled = false; player.unlock(); $('sLine').textContent = s.line; $('sName').textContent = s.name; story.hidden = false; showBeat(0); $('sName').focus({ preventScroll: true })
+    if (mode !== 'walk') return; controls.close(); site = s; setMode('story'); player.enabled = false; player.unlock(); $('sLine').textContent = s.line; $('sName').textContent = s.name; story.hidden = false; showBeat(0); $('sName').focus({ preventScroll: true })
     if (world.past) world.past.hold = true; if (s.id === 'storkyrkan' || s.id === 'tyska') sound.bell(0.09, s.id === 'tyska' ? 233 : 175, 0.6)
   }
   const closeStory = () => {
@@ -118,11 +130,12 @@ async function boot() {
   $('sNext').onclick = () => step(1); $('sBack').onclick = () => step(-1); $('sClose').onclick = closeStory
 
   // ---- the next stop
-  let suggested: Site | undefined
+  let suggested: Site | undefined, destination: Site
   const retarget = () => {
     const distance = (s: Site) => Math.hypot(s.pos[0] - player.x, s.pos[1] - player.y)
     const next = suggested ?? SITES.find(s => !seen.has(s.id)) ?? SITES.reduce((a, s) => distance(s) > distance(a) ? s : a)
     guide.target(...next.pos)
+    destination = next
     $('nextName').textContent = next.name
     tick = 0
   }
@@ -148,7 +161,7 @@ async function boot() {
   pins.append(...gatePins); $('marks').append(...gateMarks)
   for (const g of GATES) { const m = document.createElement('div'); m.innerHTML = '<span></span>'; m.firstElementChild!.textContent = g.story.name; $('marks').append(m) }
   const marks = () => SITES.forEach((s, i) => { const on = seen.has(s.id); for (const e of [rows[i], pins.children[i], $('marks').children[i]]) e.classList.toggle('seen', on); rows[i].querySelector('small')!.textContent = s.line + (on ? ', visited' : '') })
-  const openMap = () => { if (mode !== 'walk') return; setMode('map'); player.enabled = false; player.unlock(); map.hidden = false; town.draw(player.x, player.y, player.yaw); town.place([...SITES, ...GATES]); $('mTitle').focus({ preventScroll: true }) }
+  const openMap = () => { if (mode !== 'walk') return; controls.close(); setMode('map'); player.enabled = false; player.unlock(); map.hidden = false; town.draw(player.x, player.y, player.yaw); town.place([...SITES, ...GATES]); $('mTitle').focus({ preventScroll: true }) }
   const closeMap = (resume = true) => { if (mode !== 'map') return; map.hidden = true; setMode('walk'); canvas.focus({ preventScroll: true }); if (resume) { player.enabled = true; if (!touch) void player.lock() } }
   $('mapBtn').onclick = $('next').onclick = openMap; $('mClose').onclick = () => closeMap()
 
@@ -163,10 +176,12 @@ async function boot() {
   people.value = store.get('people', 'many'); if (!people.value) people.value = 'many'; crowd.amount = AMOUNT[people.value]; people.onchange = () => { crowd.amount = AMOUNT[people.value]; store.set('people', people.value) }
   const season = $<HTMLSelectElement>('season'); season.value = SEASON; season.onchange = () => { store.set('season', season.value); location.reload() }
   player.view = store.get<View>('view', 'third') === 'first' ? 'first' : 'third'
-  player.onView = v => { store.set('view', v); say(v === 'first' ? (touch ? 'Now you look through your own eyes' : 'Now you look through your own eyes. Press V to see yourself again.') : (touch ? 'Now you see yourself walking' : 'Now you see yourself walking. Scroll to move the camera closer or further away.'), 6) }
+  player.onView = v => { store.set('view', v); say(v === 'first' ? 'First person' : 'Third person', 2) }
   const swap = () => player.look(player.view === 'third' ? 'first' : 'third'); $('viewBtn').onclick = () => { swap(); canvas.focus({ preventScroll: true }) }
-  $('setBtn').onclick = () => { const s = $('settings'); s.hidden = !s.hidden; $('setBtn').setAttribute('aria-expanded', String(!s.hidden)) }
-  const muteUi = () => { $('soundBtn').textContent = sound.muted ? 'Sound off' : 'Sound on'; $('soundBtn').setAttribute('aria-pressed', String(!sound.muted)) }
+  const muteUi = () => {
+    $('soundBtn').dataset.tip = sound.muted ? 'Turn sound on' : 'Mute sound'
+    $('soundBtn').setAttribute('aria-pressed', String(!sound.muted))
+  }
   sound.muted = store.get('muted', false); muteUi(); $('soundBtn').onclick = () => { sound.setMuted(!sound.muted); store.set('muted', sound.muted); muteUi() }
 
   // ---- travelling in time
@@ -177,7 +192,7 @@ async function boot() {
   const place = { x: 0, y: 0 }
   const enterEra = (e: Era, back: boolean) => {
     world.enter(e); player.enterTime(e, world.past?.fence ?? null); crowd.enter(e, back); if (back) player.place(place.x, place.y, player.yaw, player.pitch); else { player.place(player.x, player.y, player.yaw, player.pitch); player.unstick() } player.update(0.001)
-    calmFor = 0; $('settings').hidden = true; $('setBtn').setAttribute('aria-expanded', 'false')
+    calmFor = 0; controls.close()
   }
   const arrived = (e: Era, back: boolean) => {
     world.busy = false; player.enabled = mode === 'walk'; tick = 0; const g = gateOf(e); document.body.dataset.era = e; delete document.body.dataset.crossing; if (g) { $('thenYear').textContent = String(g.year); $('thenDate').textContent = g.date } yearBox.classList.remove('on'); shiftBtn.style.setProperty('--p', '0'); setHourText()
@@ -200,14 +215,14 @@ async function boot() {
 
   // ---- conversations
   const talk = $<HTMLButtonElement>('talk'), marker = new THREE.Vector3()
-  const met = new WeakSet<Person>()
   let candidate: Person | null = null, speaker: Person | null = null, relock = false
   const inSight = (a: number[], b: number[]) => guide.clear(a, b)
   const updateTalk = () => {
-    candidate = mode === 'walk' && !returning && !shift.now && !onDark && player.enabled && crowd.amount && $('settings').hidden
+    candidate = mode === 'walk' && !returning && !shift.now && !onDark && player.enabled && crowd.amount && !controls.open
       ? findSpeaker(crowd.people, player, cam, inSight, world.past ? undefined : world.plan?.stalls, world.past?.act ?? 0, candidate) : null
     if (talk.hidden !== !candidate) talk.hidden = !candidate
     if (!candidate) return
+    crowd.notice(candidate)
     const b = candidate.body
     marker.set(b.x, faceHeight(b) + 0.25 * b.scale, -b.y).project(cam)
     const x = clamp((marker.x + 1) * innerWidth / 2, 55, innerWidth - 55)
@@ -257,15 +272,20 @@ async function boot() {
     if (world.past) world.past.hold = true
     crowd.startTalk(speaker)
     faceSpeaker(speaker)
-    panel.open(conversation(speaker, world.era, world.past?.act ?? 0, XMAS, world.atmos.hour, met.has(speaker)), !sound.muted)
-    met.add(speaker)
+    panel.open(conversation(speaker, world.era, world.past?.act ?? 0, XMAS, world.atmos.hour, !!speaker.met), !sound.muted)
     hint.classList.remove('on'); hintT = 0
   }
   talk.onclick = startTalk
 
   // ---- hints
-  const hint = $('hint'); let hintT = 0; const say = (t: string, s: number) => { hint.textContent = t; hint.classList.add('on'); hintT = s; walked = 0 }
-  let near: Site | null = null, tick = 0, street = '', walked = 0; const look = $<HTMLButtonElement>('look')
+  const hint = $('hint'); let hintT = 0, hintDistance = 0
+  const say = (t: string, s: number, metres = 9) => {
+    hint.textContent = t
+    hint.classList.add('on')
+    hintT = s
+    hintDistance = metres
+  }
+  let near: Site | null = null, tick = 0, street = ''; const look = $<HTMLButtonElement>('look')
   look.onclick = () => near && !shift.now && openStory(near); player.onStep = run => { sound.step(run); if (world.era === 'now') world.prints?.step(player.x, player.y, player.heading, Math.floor(player.phase * 2) % 2 === 0) }; crowd.onStep = (d, pan, b, left) => { if (d < 11) sound.passer(d, pan); if (world.era === 'now') world.prints?.step(b.x, b.y, b.yaw, left, b.scale) }; pigeons.onFlight = (d, pan) => sound.wings(d, pan)
   canvas.addEventListener('click', () => { if (mode === 'walk' && !touch && !player.locked) void player.lock() })
   addEventListener('keydown', e => {
@@ -273,7 +293,8 @@ async function boot() {
     if (shift.now && e.code !== 'KeyT') return
     if (mode === 'talk') panel.key(e)
     else if (mode === 'walk') {
-      if (e.code === 'KeyF' && !field && !e.repeat) startTalk()
+      if (controls.key(e, world.era === 'now', () => player.unlock())) return
+      if (e.code === 'KeyF' && !e.repeat) startTalk()
       else if (e.code === 'KeyT') { if (!e.repeat) cross() } else if (e.code === 'KeyE' && near) { e.preventDefault(); openStory(near) } else if (e.code === 'KeyM' && !e.repeat && world.era === 'now') openMap(); else if (e.code === 'KeyV' && !e.repeat) swap() }
     else if (mode === 'map') { if (e.code === 'Escape' || (e.code === 'KeyM' && !e.repeat)) closeMap() }
     else if (mode === 'story' && !field) { if (e.code === 'Escape') closeStory(); else if (e.code === 'ArrowRight' || (e.code === 'KeyE' && !e.repeat)) step(1); else if (e.code === 'ArrowLeft') step(-1) }
@@ -283,13 +304,31 @@ async function boot() {
 
   // ---- floating names, only for places you can actually see
   const v = new THREE.Vector3(), named: { label: [number, number, number]; era: Era; hide: () => boolean }[] = [...SITES.map(s => ({ label: s.label, era: 'now' as Era, hide: () => s === near })), ...GATES.map(g => ({ label: g.label, era: 'now' as Era, hide: () => g === gate })), ...GATES.map(g => ({ label: g.story.label, era: g.id as Era, hide: () => near === g.story }))], markOn = named.map(() => false)
-  const moveMarks = (test: boolean) => named.forEach((s, i) => { const e = $('marks').children[i] as HTMLElement, L = s.label, d = Math.hypot(L[0] - player.x, L[1] - player.y); if (test) markOn[i] = s.era === world.era && !shift.now && d < 62 && !s.hide() && guide.clear([cam.position.x, -cam.position.z, cam.position.y], [lerp(L[0], player.x, Math.min(0.5, 1.6 / d)), lerp(L[1], player.y, Math.min(0.5, 1.6 / d)), L[2]]); v.set(L[0], L[2], -L[1]).project(cam); const on = markOn[i] && v.z < 1 && Math.abs(v.x) < 1.05 && Math.abs(v.y) < 1.05; e.classList.toggle('on', on); if (on) e.style.transform = `translate(${(v.x * 0.5 + 0.5) * innerWidth - 9}px, ${(-v.y * 0.5 + 0.5) * innerHeight - 9}px)` })
+  const moveMarks = (test: boolean) => named.forEach((s, i) => {
+    const e = $('marks').children[i] as HTMLElement, L = s.label
+    if (test) {
+      const d = Math.hypot(L[0] - player.x, L[1] - player.y)
+      const inset = Math.min(0.5, 1.6 / d)
+      markOn[i] = s.era === world.era && !shift.now && d < 62 && !s.hide() && guide.clear(
+        [cam.position.x, -cam.position.z, cam.position.y],
+        [lerp(L[0], player.x, inset), lerp(L[1], player.y, inset), L[2]]
+      )
+    }
+    v.set(L[0], L[2], -L[1]).project(cam)
+    const on = markOn[i] && v.z < 1 && Math.abs(v.x) < 1 && Math.abs(v.y) < 1
+    e.classList.toggle('on', on)
+    if (on) {
+      e.style.setProperty('--x', (v.x * 0.5 + 0.5) * innerWidth + 'px')
+      e.style.setProperty('--y', (-v.y * 0.5 + 0.5) * innerHeight + 'px')
+    }
+  })
 
   const enter = () => {
-    sound.start(); sound.setMuted(sound.muted); setMode('walk'); const first = store.get('started', false); store.set('started', true); void first
+    sound.start(); sound.setMuted(sound.muted); setMode('walk'); const returningVisitor = store.get('started', false); store.set('started', true)
     player.place(17, -7, -72 * Math.PI / 180, player.view === 'third' ? 0.02 : 0.10); player.update(0); const t = { p: cam.position.clone(), q: cam.quaternion.clone(), fov: baseFov() }; cam.position.copy(shown.p); cam.quaternion.copy(shown.q); cam.fov = shown.fov; returning = true; if (!flyTo(t)) returning = false; else glideT = 4.2
     player.enabled = true; retarget(); marks(); canvas.focus({ preventScroll: true }); if (!touch) void player.lock()
-    say(touch ? 'Drag left to walk, right to look. Tap Talk above someone to chat.' : `Walk with W A S D and look with the mouse. Hold Shift to run. Face someone nearby and press F to talk.`, 14)
+    controls.update(0, false, returning)
+    if (!returningVisitor) say(touch ? 'Drag on the left to walk, right to look' : 'WASD to walk · Mouse to look · Esc for cursor', 8, 2)
   }
   startBtn.onclick = enter
 
@@ -303,7 +342,7 @@ async function boot() {
     else {
       const free = mode === 'walk' && !returning
       if (free && shift.now) { if (cam.fov !== baseFov()) { cam.fov = baseFov(); cam.updateProjectionMatrix() } }
-      else if (free) { player.update(Math.min(dt, 0.05)); if (cam.fov !== baseFov()) { cam.fov = baseFov(); cam.updateProjectionMatrix() } walked += player.speed * dt }
+      else if (free) { player.update(Math.min(dt, 0.05)); if (cam.fov !== baseFov()) { cam.fov = baseFov(); cam.updateProjectionMatrix() } }
       else if (!(onDark && fadeTo === 1)) {
         glide = Math.min(1, glide + dt / glideT); const e = glide * glide * glide * (glide * (glide * 6 - 15) + 10); cam.position.lerpVectors(from.p, pose.p, e); cam.quaternion.slerpQuaternions(from.q, pose.q, e); cam.fov = lerp(from.fov, pose.fov, e); cam.updateProjectionMatrix()
         if (glide >= 1) { if (returning) { returning = false; player.enabled = mode === 'walk' } else if (!still && mode !== 'talk') { drift += dt; const k = (1 - Math.exp(-drift * 0.4)) * 0.22; cam.translateX(Math.sin(drift * 0.16) * k); cam.translateY(Math.sin(drift * 0.11) * k * 0.4) } }
@@ -312,22 +351,46 @@ async function boot() {
     shown.p.copy(cam.position); shown.q.copy(cam.quaternion); shown.fov = cam.fov
     if (fade !== fadeTo || onDark) { fade += clamp(fadeTo - fade, -dt * 2.6, dt * 4.2); if (fade >= 0.999 && onDark) { const f = onDark; onDark = null; f(); fadeTo = 0 } world.post.fade = fade }
     const wide = innerWidth > 760 && innerWidth > innerHeight; focusK += (((mode === 'story' || mode === 'talk') && wide ? 1 : 0) - focusK) * (1 - Math.exp(-dt * 3)); world.post.focus = focusK
-    if (mode === 'walk' && (tick -= dt) <= 0) {
+    // Keep the hold button under the pointer until the crossing finishes or is cancelled.
+    if (mode === 'walk' && !shift.now && (tick -= dt) <= 0) {
       tick = 0.2; const s = guide.street(player.x, player.y); if (s && s !== street) { street = s; const e = $('street'); e.classList.remove('turn'); void e.offsetWidth; e.classList.add('turn'); setTimeout(() => { e.textContent = s }, 190) }
       const b = world.era === 'now' ? guide.building(player.x, player.y) : ''; $('beside').textContent = b ? 'By ' + b : ''; const G0 = gateOf(world.era)
       near = (G0 ? [G0.story] : SITES).filter(q => Math.hypot(q.pos[0] - player.x, q.pos[1] - player.y) < q.r).sort((a, c) => Math.hypot(a.pos[0] - player.x, a.pos[1] - player.y) - Math.hypot(c.pos[0] - player.x, c.pos[1] - player.y))[0] ?? null
-      if (shift.now) near = null
-      gate = world.era === 'now' ? GATES.find(g => Math.hypot(g.pos[0] - player.x, g.pos[1] - player.y) < g.r) ?? null : null; if (!shift.now) { shiftBtn.hidden = !gate && world.era === 'now'; shiftBtn.lastElementChild!.textContent = world.era === 'now' ? gate?.offer ?? '' : 'Back to today'; shiftBtn.firstElementChild!.innerHTML = touch ? 'Hold' : 'Hold <kbd>T</kbd>' }
-      look.hidden = !near; if (near && world.era !== 'now') look.lastElementChild!.textContent = 'What is going on here?'; else if (near) look.lastElementChild!.textContent = (seen.has(near.id) ? 'See again: ' : 'Look closer: ') + near.name
-      const r = guide.route(player.x, player.y); $('nextInfo').textContent = (r ? (r.m < 9 ? 'You’re here, ' : `${Math.round(r.m / 5) * 5} m, `) : '') + `${seen.size} of ${SITES.length} visited`; bearing = r ? r.bearing : 0; moveMarks(true)
+      gate = world.era === 'now' ? GATES.find(g => Math.hypot(g.pos[0] - player.x, g.pos[1] - player.y) < g.r) ?? null : null
+      shiftBtn.hidden = !gate && world.era === 'now'
+      shiftBtn.lastElementChild!.textContent = gate ? 'for ' + gate.year : 'to return'
+      shiftBtn.setAttribute('aria-label', gate ? 'Hold to ' + gate.offer.toLowerCase() : 'Hold to return to today')
+      look.hidden = !near
+      if (near) {
+        const label = world.era === 'now' ? (seen.has(near.id) ? 'Revisit ' : 'Explore ') + near.name : 'Read the story'
+        look.querySelector('span')!.textContent = label
+        look.title = label
+      }
+      const r = guide.route(player.x, player.y)
+      const here = near === destination
+      $('next').classList.toggle('here', here)
+      const distance = !r || here ? '' : Math.max(5, Math.round(r.m / 5) * 5) + ' m · '
+      $('nextInfo').textContent = distance + seen.size + ' of ' + SITES.length + ' visited'
+      $('next').setAttribute('aria-label', 'Map, ' + destination.name + ', ' + $('nextInfo').textContent)
+      bearing = r ? r.bearing : 0
+      moveMarks(true)
     }
-    if (mode === 'walk') { $('needle').style.transform = `rotate(${bearing - player.yaw}rad)`; moveMarks(false); if (hintT > 0 && ((hintT -= dt) <= 0 || (walked > 9 && hintT < 12))) { hintT = 0; hint.classList.remove('on') } }
+    if (mode === 'walk') {
+      controls.update(dt, player.speed > 0.3, returning)
+      $('needle').style.transform = `rotate(${bearing - player.yaw}rad)`
+      moveMarks(false)
+      if (!returning && hintT > 0) {
+        hintT -= dt
+        hintDistance -= player.speed * dt
+        if (hintT <= 0 || hintDistance <= 0) { hintT = 0; hint.classList.remove('on') }
+      }
+    }
     // left to itself, the fire starts after a while
     if (world.era === '1697' && mode === 'walk' && !shift.now && world.past!.act === 0 && (calmFor += dt) > 55) { world.act(1); say('It is two in the afternoon. Smoke is rising above the Hall of State.', 9) }
     if (world.past) crowd.act = world.past.act; showYear()
     if (tick === 0.2 && world.past && !shift.now) { const g = gateOf(world.era)!; $('thenDate').textContent = world.past.act && g.later || g.date }
     sound.update(dt, { era: world.era, act: world.past?.act ?? 0, fire: world.fire, shore: city.shoreAt(player.x, player.y), ground: city.ground(player.x, player.y), sky: city.skyAt(player.x, player.y), sun: world.atmos.sun.y, high: mode === 'title' ? 0.6 : 0, chatter: mode === 'title' ? 0 : crowd.chatter, hour: world.atmos.hour, ...singing() })
-    crowd.update(dt, T, world.atmos.hour, { x: player.x, y: player.y, h: player.h, yaw: player.yaw, heading: player.heading, pitch: player.pitch, speed: mode === 'walk' ? player.speed : 0, phase: player.phase, lean: player.lean, turning: player.turning, first: mode === 'talk' || mode === 'walk' && player.inside }, cam, mode === 'story' && site ? site.beats[beat].at : null, world.lean, world.sunny)
+    crowd.update(dt, T, world.atmos.hour, { x: player.x, y: player.y, h: player.h, yaw: player.yaw, heading: player.heading, pitch: player.pitch, speed: mode === 'walk' ? player.speed : 0, phase: player.phase, lean: player.lean, turning: player.turning, first: mode === 'talk' || mode === 'walk' && player.inside }, cam, mode === 'story' && site ? site.beats[beat].at : null, world.lean, world.sunny, pigeons.flock)
     updateTalk()
     pigeons.update(dt, mode === 'walk' ? player : { x: player.x, y: player.y, yaw: player.yaw, speed: 0 }, crowd.people, world.atmos.hour, cam.position)
     shift.before(dt)
