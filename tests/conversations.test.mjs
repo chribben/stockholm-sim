@@ -9,7 +9,8 @@ const vite = await createServer({ configFile: false, server: { middlewareMode: t
 after(() => vite.close())
 const load = path => vite.ssrLoadModule('/src/' + path + '.ts')
 const { conversation, voiceFor } = await load('content/conversations')
-const { SwedishSpeech } = await load('audio/speech')
+const { SwedishSpeech, PhoneSpeech } = await load('audio/speech')
+const { default: levels } = await vite.ssrLoadModule('/src/audio/voice-levels.json')
 const { SITES } = await load('content/sites')
 const { findSpeaker } = await load('people/interaction')
 const { Crowd } = await load('people/crowd')
@@ -90,6 +91,10 @@ test('the speaker follows the audio through pauses and falls back when a clip fa
 test('Swedish clips cover both seasons, greetings, riddles and historical scenes', () => {
   const crowd = makeCrowd()
   const available = new Set(readdirSync('public/voices/sv', { recursive: true }).map(name => name.replaceAll('\\', '/')))
+  for (const path of available) if (path.endsWith('.mp3')) {
+    const envelope = levels[path.slice(0, -4)]
+    assert.ok(envelope && /[1-9]/.test(envelope), 'Missing mobile mouth animation for ' + path)
+  }
   const check = (p, era, act, winter, hour, met) => {
     const { opening } = conversation(p, era, act, winter, hour, met)
     const { voice } = voiceFor(p)
@@ -145,6 +150,54 @@ test('late downloads cannot restart speech after answering or leaving', async t 
   assert.equal(stopped.length, 2)
   assert.equal(fresh(), 0)
   assert.equal(gains.at(-1), 1)
+})
+
+test('phone dialogue starts on the tap, follows the clip clock and discards interrupted playback', async t => {
+  const players = [], gains = [], retries = []
+  const original = globalThis.Audio
+  globalThis.Audio = class {
+    currentTime = 0
+    play() {
+      players.push(this)
+      return new Promise((resolve, reject) => { this.reject = reject })
+    }
+    pause() { this.paused = true }
+    removeAttribute() {}
+    load() {}
+  }
+  t.after(() => { if (original) globalThis.Audio = original; else delete globalThis.Audio })
+  const speech = new PhoneSpeech(
+    { context: { currentTime: 0, state: 'suspended' }, gain: { setTargetAtTime: value => gains.push(value) } },
+    { stop() {}, play(clips) { retries.push(clips); return () => 0.6 } },
+  )
+  t.after(() => speech.stop())
+  const first = speech.play(['again', 'market'], 'm', 1.03)
+  const audio = players[0]
+  assert.ok(audio.src.endsWith('/m/again.mp3'))
+  assert.equal(first(), 0)
+  audio.onplaying()
+  audio.currentTime = levels['m/again'].search(/[1-9]/) / 20 + 0.01
+  assert.ok(first() > 0)
+  assert.ok(gains.at(-1) < 1)
+  audio.onended()
+  assert.equal(players[1], audio)
+  assert.ok(audio.src.endsWith('/m/market.mp3'))
+  assert.equal(first(), 0)
+  const second = speech.play(['again'], 'f', 1)
+  assert.ok(audio.paused)
+  audio.reject(new Error('Superseded'))
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(retries, [])
+  players[2].reject(new Error('Media unavailable'))
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(retries, [['again']])
+  assert.equal(second(), 0.6)
+  assert.equal(gains.at(-1), 1)
+  let interrupted = false
+  speech.play(['again'], 'm', 1, () => { interrupted = true })
+  players.at(-1).onpause()
+  assert.ok(interrupted)
+  assert.equal(retries.length, 1)
 })
 
 test('a seated speaker looks at the player without rotating the seat', () => {

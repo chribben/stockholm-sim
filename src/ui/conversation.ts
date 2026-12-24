@@ -8,18 +8,22 @@ export class ConversationPanel {
   private replies = document.getElementById('replies')!
   private replay = document.getElementById('replay') as HTMLButtonElement
 
-  constructor(private sites: Site[], private speak: (line: Line) => void, private leave: (destination?: Site) => void) {
+  constructor(private sites: Site[], private speak: (line: Line, replay: boolean) => void, private leave: (destination?: Site) => void) {
     document.getElementById('goodbye')!.onclick = () => leave()
   }
 
-  open({ name, role, opening }: Conversation, audible: boolean) {
+  voiceAction(state: 'muted' | 'ready' | 'error') {
+    this.replay.querySelector('span')!.textContent = state === 'muted' ? 'Turn sound on' : state === 'error' ? 'Retry voice' : 'Hear again'
+    this.replay.classList.toggle('notice', state !== 'ready')
+  }
+
+  open({ name, role, opening }: Conversation) {
     this.element.hidden = false
-    this.replay.hidden = this.replay.disabled = !audible
     this.name.textContent = name
     document.getElementById('occupation')!.textContent = role
     const show = (line: Line) => {
-      this.speak(line)
-      this.replay.onclick = () => this.speak(line)
+      this.speak(line, false)
+      this.replay.onclick = () => this.speak(line, true)
       this.speech.textContent = line.text
       this.speech.classList.remove('swap')
       void this.speech.offsetWidth

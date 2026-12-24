@@ -126,6 +126,7 @@ input[type=range]::-moz-range-thumb { width: 20px; height: 20px; border-radius: 
 .conversation-actions { display: flex; justify-content: space-between; gap: 12px; margin-top: 13px }
 .conversation-actions button { padding: 0; color: var(--mute) }
 .conversation-actions button:hover { color: white }
+#replay.notice { color: var(--lantern) }
 @media (pointer: coarse) {
   #talk { padding: 10px 19px }
   :is(#talk, #conversation) kbd { display: none }

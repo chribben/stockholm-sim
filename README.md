@@ -65,11 +65,13 @@ Try the clock at different times. Some walkers jog in the morning and early even
 
 Walk up to someone and look their way. A single Talk bubble shows who will answer. Walkers and their companions pause until you say goodbye. Try the stallholders at Christmas, the walking guide on Stortorget or someone sitting on a bench. In the present day you can also ask for a Stockholm riddle. After you guess, choose “Guide me” to follow the compass to the answer. Visiting its story or jumping somewhere on the map returns you to the usual route.
 
-People speak Swedish with English subtitles. Select a reply to interrupt the current line, or choose Hear again to replay it. Sound off keeps the text and choices available. In the past, people react to the curfew in 1520 and the stages of the castle fire in 1697. The dialogue is fictional and uses modern Swedish in every era.
+People speak Swedish with English subtitles. Select a reply to interrupt the current line, or choose Hear again to replay it. If the game is muted, Turn sound on restores sound and plays the current line. If playback is interrupted, tap Retry voice. In the past, people react to the curfew in 1520 and the stages of the castle fire in 1697. The dialogue is fictional and uses modern Swedish in every era.
 
 In the present day, people you have spoken to may wave or nod when you come back during the same visit. Tomten also waves when you first approach him at the Christmas market.
 
 The conversations in `src/content/conversations.ts` reference short MP3s under `public/voices/sv`. The two voice sets are shared across the crowd. Only the current line loads, with no speech service needed during play. Use `npm test` to check dialogue, recordings, targeting and crowd behaviour.
+
+On phones, the browser's media player handles speech separately from the city's audio effects. Mouth movement follows the playback clock using `src/audio/voice-levels.json`. After changing any recordings, run `node scripts/voice-levels.mjs` with FFmpeg installed to refresh the animation data.
 
 ## The places
 

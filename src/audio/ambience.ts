@@ -1,23 +1,28 @@
-// The town is synthesised. Recorded dialogue shares its master volume.
+// The town and the recorded dialogue share one mute control.
 import { clamp, smooth } from '../core/data'
+import { HAND } from '../core/device'
 import { XMAS } from '../core/season'
 import { Choir } from './choir'
-import { SwedishSpeech } from './speech'
+import { PhoneSpeech, SwedishSpeech } from './speech'
 
 export class Ambience {
-  speech?: SwedishSpeech
+  speech?: SwedishSpeech | PhoneSpeech
   private ctx: AudioContext | null = null; private master!: GainNode; private dry!: GainNode; private wet!: GainNode; private wind!: GainNode; private windF!: BiquadFilterNode; private water!: GainNode; private noise!: AudioBuffer; private tGull = 5; private tBell = 24; private t = 0
   muted = false; private quarter = 0; private talk!: GainNode; private voices: { o: OscillatorNode; f1: BiquadFilterNode; f2: BiquadFilterNode; g: GainNode; base: number; next: number; left: number }[] = []; private choir: Choir | null = null; private roar!: GainNode; private hiss!: GainNode; private tCrack = 0; private tCaw = 4; private era = 'now'; private toll = 2; private snow = XMAS; private windy: { stop: () => void } | null = null
   start() {
-    if (this.ctx) { void this.ctx.resume(); return }
-    const c = this.ctx = new AudioContext(), sr = c.sampleRate; this.master = c.createGain(); this.master.gain.value = 0
+    if (this.ctx) { this.resume(); return }
+    const c = this.ctx = new AudioContext({ latencyHint: HAND ? 'playback' : 'interactive' }), sr = c.sampleRate; this.master = c.createGain(); this.master.gain.value = 0
     const comp = c.createDynamicsCompressor(); comp.threshold.value = -16; this.master.connect(comp).connect(c.destination)
     const background = c.createGain(); background.connect(this.master)
-    this.speech = new SwedishSpeech(c, this.master, background)
+    const speech = new SwedishSpeech(c, this.master, background)
+    this.speech = HAND ? new PhoneSpeech(background, speech) : speech
     this.dry = c.createGain(); this.dry.connect(background)
-    // stone lanes ring, open squares do not
-    const ir = c.createBuffer(2, sr * 2.1, sr); for (let ch = 0; ch < 2; ch++) { const d = ir.getChannelData(ch); for (let i = 0; i < d.length; i++) { const t = i / sr; d[i] = (Math.random() * 2 - 1) * (Math.exp(-t * 3.4) * 0.6 + (t < 0.09 ? Math.exp(-t * 30) : 0)) } }
-    const rv = c.createConvolver(); rv.buffer = ir; this.wet = c.createGain(); this.wet.gain.value = 0.2; const wetF = c.createBiquadFilter(); wetF.type = 'lowpass'; wetF.frequency.value = 3600; this.wet.connect(rv).connect(wetF).connect(background)
+    // Skip the long stereo convolution on phones to leave time for audio output.
+    this.wet = c.createGain()
+    if (!HAND) {
+      const ir = c.createBuffer(2, sr * 2.1, sr); for (let ch = 0; ch < 2; ch++) { const d = ir.getChannelData(ch); for (let i = 0; i < d.length; i++) { const t = i / sr; d[i] = (Math.random() * 2 - 1) * (Math.exp(-t * 3.4) * 0.6 + (t < 0.09 ? Math.exp(-t * 30) : 0)) } }
+      const rv = c.createConvolver(); rv.buffer = ir; this.wet.gain.value = 0.2; const wetF = c.createBiquadFilter(); wetF.type = 'lowpass'; wetF.frequency.value = 3600; this.wet.connect(rv).connect(wetF).connect(background)
+    }
     this.noise = c.createBuffer(1, sr * 5, sr); { const d = this.noise.getChannelData(0); let b = 0; for (let i = 0; i < d.length; i++) { const w = Math.random() * 2 - 1; b = b * 0.985 + w * 0.12; d[i] = b * 0.7 + w * 0.12 } const f = Math.floor(sr * 0.2); for (let i = 0; i < f; i++) { const k = i / f; d[i] = d[i] * k + d[d.length - f + i] * (1 - k) } }
     const bed = (type: BiquadFilterType, f: number, q: number) => { const s = c.createBufferSource(); s.buffer = this.noise; s.loop = true; s.loopEnd = 4.8; const bf = c.createBiquadFilter(); bf.type = type; bf.frequency.value = f; bf.Q.value = q; const g = c.createGain(); g.gain.value = 0; s.connect(bf).connect(g).connect(this.dry); s.start(0, Math.random() * 3); return { g, bf } }
     const w = bed('lowpass', 420, 0.4); this.wind = w.g; this.windF = w.bf; this.water = bed('bandpass', 760, 0.55).g; this.roar = bed('lowpass', 210, 0.7).g; this.hiss = bed('bandpass', 1500, 0.3).g
@@ -27,9 +32,14 @@ export class Ambience {
     if (XMAS) this.choir = new Choir(c, this.dry, this.wet)
     this.setMuted(this.muted)
   }
+  resume() {
+    const c = this.ctx
+    if (c && !this.muted && c.state === 'suspended') void c.resume().catch(() => {})
+  }
   setMuted(m: boolean) {
     this.muted = m
     if (m) this.speech?.stop()
+    else this.resume()
     if (this.ctx) this.master.gain.setTargetAtTime(m ? 0 : 0.85, this.ctx.currentTime, 0.4)
   }
   update(dt: number, s: { shore: number; ground: number; sky: number; sun: number; high: number; chatter: number; choir: number; pan: number; hour: number; era: string; act: number; fire: number }) {

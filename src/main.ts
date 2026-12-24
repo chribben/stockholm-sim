@@ -182,7 +182,11 @@ async function boot() {
     $('soundBtn').dataset.tip = sound.muted ? 'Turn sound on' : 'Mute sound'
     $('soundBtn').setAttribute('aria-pressed', String(!sound.muted))
   }
-  sound.muted = store.get('muted', false); muteUi(); $('soundBtn').onclick = () => { sound.setMuted(!sound.muted); store.set('muted', sound.muted); muteUi() }
+  const setMuted = (muted: boolean) => { sound.setMuted(muted); store.set('muted', muted); muteUi() }
+  sound.muted = store.get('muted', false); muteUi()
+  $('soundBtn').onclick = () => setMuted(!sound.muted)
+  // The next touch after a tab switch or phone call can restore suspended audio.
+  if (HAND) document.addEventListener('pointerdown', () => sound.resume(), { passive: true })
 
   // ---- travelling in time
   const been = new Set(store.get<Moment[]>('been', []).filter(m => GATES.some(g => g.id === m))), shiftBtn = $<HTMLButtonElement>('shift'), yearBox = $('year'), today = new Date().getFullYear(); let gate: Gate | null = null, calmFor = 0
@@ -240,10 +244,12 @@ async function boot() {
     const fov = Math.min(82, Math.atan(0.65 / reach) * 360 / Math.PI)
     if (flyTo(frame({ cam: [x, y, high], at: [b.x, b.y, z - (portrait ? 0.08 : 0.18)], fov }, portrait))) glideT = 0.68
   }
-  const panel = new ConversationPanel(SITES, line => {
+  const panel = new ConversationPanel(SITES, (line, replay) => {
     if (!speaker) return
+    if (replay && sound.muted) setMuted(false)
+    panel.voiceAction(sound.muted ? 'muted' : 'ready')
     const { voice, rate } = voiceFor(speaker)
-    const level = sound.muted ? undefined : sound.speech?.play(line.clips, voice, rate)
+    const level = sound.muted ? undefined : sound.speech?.play(line.clips, voice, rate, () => panel.voiceAction('error'))
     crowd.speak(line.text, level)
   }, destination => {
     if (!speaker) return
@@ -272,7 +278,7 @@ async function boot() {
     if (world.past) world.past.hold = true
     crowd.startTalk(speaker)
     faceSpeaker(speaker)
-    panel.open(conversation(speaker, world.era, world.past?.act ?? 0, XMAS, world.atmos.hour, !!speaker.met), !sound.muted)
+    panel.open(conversation(speaker, world.era, world.past?.act ?? 0, XMAS, world.atmos.hour, !!speaker.met))
     hint.classList.remove('on'); hintT = 0
   }
   talk.onclick = startTalk
